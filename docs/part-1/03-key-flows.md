@@ -1,0 +1,296 @@
+# 3. Key flows
+
+Every flow uses the worked loan **L-1001**: Lender A, PL, journey Standard, Net Disbursed ₹4,50,000, ARN
+`LA-778201`, sold by Ravi, a sub-agent of Acme Associates, which is paid `separate`. The table names are the ones in
+[02-database.md](02-database.md).
+
+**In the sequence diagrams:** a solid arrow is a call or request, and a dashed arrow is a reply or a message through
+Kafka.
+
+## 3.0 The everyday path (context for the four flows)
+
+```mermaid
+flowchart LR
+    A[Agent signs up] --> K{KYC approved by ops?}
+    K -- no --> K2[Stays pending, cannot submit]
+    K -- yes --> L[Agent live]
+    L --> AP[Create application]
+    AP --> C0[Customer OTP: consent to Orenda]
+    C0 --> UP[Upload documents, marked pending scan]
+    UP --> SC[Async: malware scan, Aadhaar masked, then clean]
+    SC --> C[Customer OTP: consent per lender]
+    C --> F[Send to up to 5 lenders in parallel]
+    F --> S1[API lender: adapter sends, webhooks come back]
+    F --> S2[Portal, email or sheet lender: ops submits and updates by hand]
+    S1 --> T[One timeline per application per lender]
+    S2 --> T
+    T --> D{Lender asks for more documents?}
+    D -- yes --> P[That lender's TAT clock pauses until upload]
+    T --> N[Agent notified on every applied status change]
+    T --> X{TAT missed?}
+    X -- yes --> XA[One alert to ops per breach]
+```
+
+- **Consent comes in two steps.** First, consent to Orenda processing the customer's data for this application,
+  before any document is uploaded. Then consent per lender, before anything is shared with that lender. Both are OTP
+  links to the customer's mobile.
+- **Consent can't be faked from the agent's phone.**
+  - The customer's mobile can't be an agent's mobile. Both point to the same `mobile` table, so this is a single lookup.
+  - The same mobile showing up on many customers is flagged.
+  - OTP proof (time, IP, device) is stored.
+  - Ops calls back a sample of customers every week.
+- **Documents start as `pending scan`.** A worker scans them for malware and masks Aadhaar numbers in region, and
+  only then is a document `clean` and shareable. Uploading stays fast: masking is done in the background.
+- **The 5-lender limit** is checked on the server under a row lock on the application (A-14).
+- **Partial failure:** each application-lender row is its own job with its own retries. If 1 of 5 lenders is down, the other 4
+  carry on.
+- **TAT with several document requests:** the clock pauses on the first open request and resumes when the last one
+  is fulfilled, from the time that was left.
+- **One intake path for status:** API webhooks, ops console edits and uploaded status sheets all become a
+  `lender_event_raw` row first. In R1, ops records email-only lenders' statuses in the console.
+
+---
+
+## 3.1 A webhook arrives twice and out of order
+
+**What happens on L-1001:**
+- 12 Jan 10:05: Lender A sends `DISBURSED` (lender time 10:00).
+- 12 Jan 10:06: the same `DISBURSED` again.
+- 13 Jan 09:00: a late `APPROVED` arrives (lender time 11 Jan 16:00).
+
+```mermaid
+sequenceDiagram
+    participant LA as Lender A
+    participant API as API (webhook intake)
+    participant DB as Postgres
+    participant Q as Kafka
+    participant W as Status worker
+
+    LA->>API: POST DISBURSED (event id e-91)
+    API->>API: Verify signature
+    API->>DB: Insert lender_event_raw + outbox row, one transaction
+    API-->>LA: 200 OK
+    DB-->>Q: Outbox publisher sends e-91
+    Q-->>W: Process e-91
+    W->>DB: One transaction: lock application_lender, check transition, write status_event, create disbursal, payout_event expected, notification outbox, mark e-91 processed
+
+    LA->>API: POST DISBURSED again (same id e-91)
+    API->>DB: Insert, on conflict do nothing (already stored)
+    API-->>LA: 200 OK, nothing else happens
+
+    LA->>API: POST APPROVED (late)
+    API->>DB: Insert lender_event_raw + outbox row
+    API-->>LA: 200 OK
+    Q-->>W: Process late APPROVED
+    W->>DB: Lock application_lender, DISBURSED to APPROVED not allowed, write status_event ignored_stale
+```
+
+**The rules:**
+1. **Store first, then answer.** The raw event and its outbox row are committed before the 200. If we crash before
+   that, the lender retries.
+2. **Duplicates are dropped at the door.** The key is `UNIQUE(lender_id, idempotency_key)`. The key is the lender's
+   event id. If a lender sends none, it's a hash of (ARN, lender status, lender time).
+3. **Applying an event is one transaction:** the status change, the disbursal, the expected payout events, the
+   notification outbox row and marking the raw event processed. A crash part-way leaves nothing behind, and a replay
+   finds the event already processed.
+4. **Order is decided by a transition table, not by timestamps.** Each canonical status has a rank, and
+   `lender_status_transition` lists the allowed moves.
+   - **Skipping forward is fine:** `DISBURSED` can arrive without `APPROVED` ever being sent.
+   - **A move to a lower rank is ignored,** and recorded as `ignored_stale`.
+   - **Timestamps only break ties** between two allowed moves.
+5. **Allowed backwards moves are explicit.** `DISBURSED → CANCELLED` or `DISBURSED → FORECLOSED` is allowed, and it
+   starts a clawback (flow 3.3) when the lender's effective date is within 90 days of disbursal.
+6. **A correction is not a duplicate.** If the lender sends `DISBURSED` again with a different amount, it's stored as
+   `needs_review`. Ops confirms it, a new disbursal version is created, and the expected amounts are corrected by
+   delta events.
+7. **Days late is the same case.** Ops-entered statuses take the same path, with `source = ops`.
+8. **Agents are notified only on applied changes.** Ignored events stay visible on the ops timeline.
+9. **Failures:** a message that keeps failing moves to a retry topic and then a dead-letter topic. Ops can replay it from the console,
+   which is safe because of rule 3.
+
+---
+
+## 3.2 An organisation crosses a slab late in the month
+
+Today's rates are flat (A-04). The rule model supports slabs, and this flow shows them on an **illustrative** rule,
+switched on only for this example.
+
+**The illustrative rule:** Acme's organisation-level agent rule for Lender A PL Standard is 200 bps up to ₹1 crore of
+Acme's monthly Net Disbursed, and 220 bps above that, for **every** loan that month. On 28 Jan a new disbursal takes
+Acme's January volume past ₹1 crore.
+
+```mermaid
+sequenceDiagram
+    participant W as Status worker
+    participant DB as Postgres
+    participant Q as Kafka
+    participant R as Repricing job
+
+    W->>DB: New Acme disbursal on 28 Jan, add to slab_state (rule, Acme, Jan)
+    W->>DB: Volume crosses 1 crore, write reprice request to outbox
+    DB-->>Q: Reprice (rule, Acme, Jan)
+    Q-->>R: Reprice (rule, Acme, Jan)
+    R->>DB: Lock the slab_state row
+    loop Every Acme disbursal in January
+        R->>DB: target = net disbursed x 220 bps, rounded to the paisa
+        R->>DB: booked = sum of expected + slab_adjusted for this loan and beneficiary
+        R->>DB: post slab_adjusted = target minus booked (skip if zero)
+    end
+    R->>DB: Commit, release the lock
+```
+
+**For L-1001:** the organisation total goes from 200 bps (₹9,000) to 220 bps (₹9,900), so +₹900. Ravi's share is his
+own flat 160 bps (₹7,200), so the whole +₹900 is Acme's. Acme's share rises from ₹1,800 to ₹2,700.
+
+**Why this is simple here:** agents are paid only after the lender pays (A-02). The lender pays for January loans in
+February, so on 28 Jan nothing has been paid and no money has to come back from anyone. Only expected amounts change.
+
+**The rules:**
+1. **Target minus already booked.** The job works out what each loan *should* be at the new slab, compares it with
+   everything booked for that loan and beneficiary, and posts only the difference. Running it twice posts nothing
+   the second time, and crossing two slabs in one month is still correct.
+2. **One lock per rule, beneficiary and month.** Two disbursals crossing the slab at the same moment queue behind the
+   same lock.
+3. **Idempotency key:** `slab:{disbursal}:{beneficiary}:{month}:{rule_version}:{slab}`.
+4. **Every party can have its own slab,** handled by the same job with its own `slab_state` row:
+   - the organisation total (as above);
+   - a sub-agent's own rule, if it had slabs;
+   - the lender's rule, on Orenda's monthly volume with that lender, which raises the expected receivable that
+     reconciliation checks.
+5. **Months follow the IST calendar.**
+   - At month close (a few days after month end) `slab_state` is frozen.
+   - A disbursal backdated into a closed month goes into the next open month as a prior-period adjustment.
+   - A clawback after month close doesn't re-tier the closed month.
+6. **Already-paid loans:** if a loan in the month was already released and paid (a lender that paid early), the
+   positive difference is released in the next payout. It needs no new cash from the lender, because the agent
+   uplift is Orenda's cost, but the loan must still be one whose lender payment matched.
+
+---
+
+## 3.3 Clawback after the agent has been paid
+
+On 20 Mar 2027, Lender A reports L-1001 as `FORECLOSED`, 67 days after disbursal, so inside the 90-day window
+(A-08). Ravi was paid ₹7,056 (₹7,200 less ₹144 TDS) and Acme ₹2,088 on 12 Feb.
+
+```mermaid
+sequenceDiagram
+    participant LA as Lender A
+    participant W as Status worker
+    participant C as Clawback job
+    participant DB as Postgres
+    participant FIN as Finance
+    participant P as Payout worker
+    participant B as Bank
+
+    LA->>W: FORECLOSED, effective 20 Mar (via flow 3.1)
+    W->>DB: DISBURSED to FORECLOSED allowed, 67 days, within 90
+    W-->>C: Clawback L-1001 (queued)
+    C->>DB: Lender side, credit note 11,250 + GST 2,025
+    C->>DB: Ravi paid already, clawback 7,200 to recovery_receivable
+    C->>DB: Acme paid already, clawback 2,124 to recovery_receivable
+    C-->>FIN: Recovery shows as pending for both payees
+    FIN->>DB: Upload March statement (flow 3.4), the -13,275 line matches the credit note
+    FIN->>P: April batch, made by one finance user, approved by another
+    P->>DB: Ravi line, +10,000 March loans, -7,200 recovery, net due 2,800, TDS 56
+    P->>B: Transfer 2,744 to Ravi (frozen bank account)
+    B-->>P: Settled, UTR
+    P->>DB: Post paid and recovered events
+```
+
+**What each party ends with:**
+
+| Party | Result |
+|---|---|
+| Ravi | Cash ₹7,056 + ₹2,744 = ₹9,800, plus TDS ₹144 + ₹56 = ₹200. That's 2% of his true earnings of ₹10,000, so netting made the TDS right without changing anything already filed. |
+| Acme | ₹2,124 recovery (the ₹2,088 it received + ₹36 TDS), taken from Acme's next transfer. Its GST reversal waits for Acme's own credit note. |
+| Lender A | Its March statement takes back ₹13,275, matched to Orenda's credit note. |
+| Orenda | Revenue and expense for L-1001 both go back to zero. |
+
+**The rules:**
+1. **What happens depends on how far the money got:**
+   - not yet released: the expected amount is cancelled, a memo with no money;
+   - released but not paid: the payable is reversed with a journal entry;
+   - paid: the amount becomes a `recovery_receivable` for that payee.
+2. **Recovery is netted** from the payee's next transfers. TDS is worked out on the amount due after netting
+   (A-10). A transfer is never negative: anything left carries forward.
+3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, a `recovery_transferred` event
+   moves the debt to the organisation (A-09). For an organisation paid `org_only`, the organisation owes it from the
+   start.
+4. **Write-off** of an unrecoverable amount needs a finance maker and a different finance checker.
+5. **Every step is a new event** with a balanced journal entry. Nothing already paid is edited.
+
+---
+
+## 3.4 A lender statement that doesn't match our records
+
+On 10 Feb, finance uploads Lender A's January statement (an Excel file). It covers 180 loans, and one bank receipt
+pays its total. Here are two of the loans:
+
+| ARN | Our expected | Statement | Result |
+|---|---|---|---|
+| `LA-778201` (L-1001) | ₹11,250 + ₹2,025 GST | ₹11,250 + ₹2,025 GST | **matched**: cash allocated, Ravi and Acme released |
+| `LA-778940` (L-1002) | 250 bps × ₹4,50,000 = ₹11,250 | 225 bps = ₹10,125 | **rate_mismatch** ₹1,125: held, goes to finance |
+
+```mermaid
+sequenceDiagram
+    participant FU as Finance user
+    participant API as API
+    participant S3 as S3
+    participant Q as Kafka
+    participant PP as Statement parser (Python)
+    participant RC as Recon worker
+    participant DB as Postgres
+
+    FU->>API: Upload Lender A January statement
+    API->>S3: Store file (encrypted)
+    API->>DB: statement row + outbox, one transaction
+    DB-->>Q: Parse request
+    Q-->>PP: Parse with Lender A template v4
+    PP->>DB: statement_line rows (ARN, signed amount, GST) + outbox
+    DB-->>Q: Parsed
+    Q-->>RC: Reconcile statement
+    RC->>DB: Match lines to disbursals by ARN, compare with expected
+    RC->>DB: Allocate the bank receipt (UTR) to matched lines
+    RC->>DB: L-1001 matched and funded, payout_event released for Ravi and Acme
+    RC->>DB: L-1002 rate_mismatch, recon_exception, its payees held
+    DB-->>FU: Exception queue, 1 open
+```
+
+Released lines then go into the next payout batch, which a finance maker creates and a different finance user
+approves (flow 3.3 shows the bank step).
+
+**Matching is three-way:** what we expect (disbursals × lender rule), what the statement says, and the cash the bank
+actually received. A loan is released only when its statement line is matched **and** fully allocated from a real
+bank receipt.
+
+| Class | Meaning | What happens |
+|---|---|---|
+| matched | ARN found, amount equal to the paisa, cash allocated | Payees released |
+| short_payment / excess_payment | ARN found, amount differs | Exception; payees of that loan held |
+| rate_mismatch | Amount fits a different rate | Exception; payees held |
+| missing_loan | We have a disbursal the statement doesn't include | Exception; chase the lender; payees held |
+| unknown_loan | Statement has an ARN we don't know | Exception; ops investigates (for example a loan made outside the platform) |
+| credit-note line | Negative line for a clawback | Matched to Orenda's credit note, not to a disbursal |
+| in_transit | Disbursed just before the cutoff | Not an error; expected in the next statement |
+| cash short or long | Bank receipt differs from the statement total | Lines are funded in order of match, and the rest is held until the cash arrives |
+
+**The rules:**
+1. **Only matched, funded loans are released (A-02).** One disputed loan never blocks the other 179.
+2. **Every difference goes to a person, even 1 paisa (A-13).**
+   - Differences of ₹1 or less are grouped so finance can approve them in one click, and the approval is logged on
+     each line.
+   - Larger resolutions need a maker and a different checker.
+3. **How an exception is closed:**
+   - the lender pays the difference in a later statement;
+   - our rule was wrong, so product fixes it (a new approved version) and delta events correct the expected amount;
+     or
+   - finance accepts the lender's figure, with a second approver.
+
+   Who bears an accepted shortfall is a setting on the lender rule (A-16). The default passes it on in proportion:
+   L-1002's lender paid 90% of what was expected, so its payees get 90% (an organisation total of ₹9,000 becomes
+   ₹8,100). The other setting has Orenda absorb it.
+4. **Matching keys, in order:** ARN, then the lender's application reference. A fuzzy match (same customer phone
+   hash, amount, date ±2 days) is only shown to ops as a **suggestion**. It never matches automatically.
+5. **Re-uploading the same file changes nothing.** The file hash is unique per lender and month.
+6. **A new statement format** gets a new parser template version, tested on the sample file before it's switched on.
+   PDF statements use per-lender templates, and the long tail is keyed in by ops through an upload template.

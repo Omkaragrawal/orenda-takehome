@@ -1,0 +1,30 @@
+# 5. Tech stack
+
+The rule I used for libraries: performance first, then years of active maintenance, then how recent the last release
+is. For infrastructure: managed services over self-run ones, because a team of five has no one to run them.
+
+| Layer | Pick | Why | Also considered |
+|---|---|---|---|
+| Language (backend) | TypeScript on Node.js (current LTS) | Team skill; one language across web, API and workers; strong typing for money types | Python (the team knows it too, but that means two backend stacks) |
+| Workers | The same AdonisJS codebase, started as Kafka consumer processes through ace commands | Shares models, validation and the transaction helper with the API | A separate worker framework |
+| API framework | AdonisJS 6 | Built in: auth, validation (VineJS), authorisation policies (Bouncer), migrations, a test runner (Japa) and a CLI (ace). That saves weeks of setup on a 4-month plan. Strong conventions also keep AI-written code consistent ([Part 2](../part-2/ai-review-setup.md)). | Fastify + Kysely (faster on raw throughput, but at ~50 requests/s peak speed doesn't separate them, and every piece AdonisJS includes would have to be assembled by hand); NestJS; Express |
+| Database access | Lucid (AdonisJS's ORM) | Managed transactions with raw SQL inside them, which is how each transaction sets the tenant for row-level security. Rule: money and ledger code uses the query builder or raw SQL with `bigint`, never model hooks, so nothing happens behind the reader's back. | Kysely, Drizzle, Prisma |
+| Migrations | Lucid migrations, with raw SQL for RLS policies, triggers and constraint triggers | One tool for the whole schema. CI runs `node ace migration:run --dry-run` and passes the generated SQL to the migration linter (Squawk), so every change is checked as SQL | Plain SQL with node-pg-migrate |
+| Money type | Integer paise in `bigint`, parsed to `bigint` in Node, never `number` arithmetic on rupees | No rounding drift (today's sheet shows `0.005000000000000001`) | Decimal libraries (unneeded once everything is integer paise) |
+| Web | Next.js + TypeScript | One app with role-based areas for agents, ops, product, finance and CXO | A separate SPA + backend-for-frontend |
+| Statement parser | Python with openpyxl and pdfplumber, per-lender templates | The best table extraction for Excel and text PDFs | Node Excel/PDF libraries (weaker on PDF tables); LLM extraction (later, in India only) |
+| Database | Amazon RDS for PostgreSQL, Multi-AZ | Transactions for the ledger, RLS for tenants, managed backups, SQL for finance reports | Aurora (more cost at this size), DynamoDB (transactions are capped in size, and there's no SQL for joins or reconciliation reports) |
+| Events | Kafka on Amazon MSK Serverless, fed by a transactional outbox through a relay; retry and dead-letter topics | Per-key ordering, many consumers, replay; no brokers to run | SQS, RabbitMQ, self-managed Kafka |
+| Scheduler | Amazon EventBridge Scheduler | TAT checks, month close, payout runs, purges | Cron in a container (a single point of failure) |
+| Files | Amazon S3, SSE-KMS; S3 Object Lock for the audit copy | Documents and statements encrypted; audit log can't be altered | — |
+| Compute | Amazon ECS on EC2 (Graviton instances in an Auto Scaling group, two AZs) | Cheaper for always-on services, our choice of instance types, rolling deploys | Fargate, EKS, plain EC2 with PM2 |
+| Auth | Our own OTP (AdonisJS auth, hashed codes, rate limits) for agents and customers; SSO (OIDC) with Orenda's identity provider for staff | No extra service; staff offboarding stays in one place | Amazon Cognito, Keycloak |
+| Edge | AWS WAF + Application Load Balancer | Rate limits, bot rules, TLS | — |
+| Observability | OpenTelemetry → CloudWatch (logs, metrics) and X-Ray (traces), in ap-south-1 | Logs stay in India (A-31) | Datadog or Grafana Cloud (data residency questions) |
+| Infrastructure as code | Terraform | Common, reviewable, both regions in one codebase | AWS CDK |
+| CI/CD | GitHub Actions | Same place as the code and the AI review ([Part 2](../part-2/ai-review-setup.md)) | — |
+| Notifications | WhatsApp Business (through a BSP, a WhatsApp Business Solution Provider), SMS (DLT-registered templates), Amazon SES email | Agents live on WhatsApp; SMS for OTP and fallback | Push notifications (a native app is out of scope for R1) |
+| Document safety | Malware scan (ClamAV in the document worker) and Aadhaar masking with in-region OCR, before a document is marked `clean` | Unmasked or infected files can't be shared with a lender | The KYC vendor's masking API |
+| Bank payouts | The bank's payout API, with status polling, and the bank statement for receipts | Per-transfer settlement status, UTRs for reconciliation | A payout aggregator; manual NEFT files |
+| KYC | A KYC provider API for PAN check, Aadhaar-based verification (masked) and bank penny drop | One vendor, one contract | Building directly on government APIs (slow to get access) |
+| Regions | ap-south-1 Mumbai; DR in ap-south-2 Hyderabad | Data stays in India (A-32) | — |
