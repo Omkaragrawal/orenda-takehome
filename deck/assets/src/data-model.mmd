@@ -1,0 +1,32 @@
+flowchart LR
+    subgraph People
+        ORG[organisation<br/>PAN, GST, bank, payout mode]
+        ROLE[agent_organisation_role<br/>admin, manager, sub-agent]
+        AG[agent]
+        MOB[mobile<br/>shared by users and customers]
+    end
+    subgraph Applications
+        APP[application]
+        AL[application_lender<br/>one per lender: ARN, status, TAT]
+        TL[status_event<br/>timeline]
+    end
+    subgraph Money
+        D[disbursal<br/>Net Disbursed, versioned]
+        R[rate rules<br/>versioned, maker and checker]
+        PE[payout_event<br/>append-only]
+        JE[journal_entry + posting<br/>always sums to 0]
+        PL[payout_line + items<br/>bank-confirmed]
+    end
+    subgraph Recon
+        SL[statement_line]
+        BR[bank_receipt]
+        RA[receipt_allocation<br/>cash proof]
+    end
+    ORG --- ROLE --- AG
+    AG --> APP --> AL --> TL
+    AL --> D --> PE
+    R --> PE
+    PE --> JE
+    PE --> PL
+    BR --> RA --> SL
+    SL -. matched by ARN .-> D

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant LA as Lender A
+    participant API as API
+    participant DB as Postgres
+    participant W as Status worker
+    LA->>API: DISBURSED (id e-91)
+    API->>DB: store raw + outbox, one transaction
+    API-->>LA: 200 OK
+    DB-->>W: via Kafka
+    W->>DB: lock row, transition allowed, apply in one transaction
+    LA->>API: DISBURSED again (e-91)
+    API->>DB: on conflict do nothing
+    API-->>LA: 200 OK
+    LA->>API: APPROVED (late)
+    API->>DB: store raw + outbox
+    DB-->>W: via Kafka
+    W->>DB: DISBURSED to APPROVED not allowed, ignored_stale

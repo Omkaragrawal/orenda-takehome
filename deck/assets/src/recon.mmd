@@ -1,0 +1,8 @@
+flowchart LR
+    S[Lender statement<br/>Excel or PDF] --> P[Python parser<br/>per-lender template]
+    P --> M{Match by ARN<br/>expected vs paid}
+    B[Bank receipt, UTR] --> A[Allocate cash<br/>to lines]
+    M -- equal to the paisa --> A
+    A -- fully funded --> R[Release payees<br/>L-1001]
+    M -- differs --> X[Exception to finance<br/>L-1002 held]
+    X --> Y[Lender pays, rule fixed,<br/>or shortfall accepted with 2 approvers]
