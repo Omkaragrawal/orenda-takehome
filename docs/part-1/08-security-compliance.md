@@ -12,9 +12,11 @@ team own the rules (A-01, A-34).
 | **Consent that an agent can't fake** | The borrower's mobile can't match an agent's mobile in that organisation. One mobile used for many borrowers is flagged. OTP proof (time, IP, device) is kept. Ops calls back a sample of borrowers every week. |
 | **Purpose limitation and minimisation** | Borrower data is used only to apply to the lenders consented to. Orenda keeps only basic borrower data long term (A-33). |
 | **Withdrawal of consent** | One action stops all future sharing with that lender, and the lender is told through its adapter or by ops. Data already shared is the lender's responsibility. |
+| **Personal data in logs that can't be edited** | The audit log records who did what, record IDs and which fields changed, never the personal values themselves (personal fields appear as tokens). Raw lender payloads have their personal fields encrypted with a per-customer data key and are deleted after 90 days; the cleaned-up status history is what's kept. Application logs redact personal fields. So an erasure never needs to touch the hash-chained audit log or the Object Lock copy. |
+| **Erasure vs. records the law requires** | DPDP allows keeping what another law requires. Commission, payout, invoice and TDS records are kept for the statutory period. They hold IDs, amounts and the customer's minimum identifiers (A-33). On an erasure request, everything else is deleted: documents, contact details, raw payloads, and the customer's data key, which makes any encrypted copies in backups unreadable. |
 | **Retention and erasure** | Documents are pass-through: deleted after the agreed window (A-33). The purge job deletes **every version** of the object, not just adds a delete marker. The DR copy in Hyderabad has a lifecycle rule that expires non-current versions within 7 days. Database backups age out within 35 days. The purge report lists each version deleted. The documents bucket has no Object Lock; only the audit bucket does. |
 | **Borrower rights (access, correction, erasure, grievance)** | `disclosure` answers "who has my data". A grievance contact sits on the consent page, and ops handles requests in the console. |
-| **Security safeguards** | Encryption at rest (KMS) and in transit (TLS), plus field-level encryption for PAN, bank account and mobile. Aadhaar is masked on upload, so the full number is never stored. Access is by role, and every access is logged. |
+| **Security safeguards** | Encryption at rest (KMS) and in transit (TLS), plus field-level encryption for PAN, bank account and mobile. Phone numbers are looked up through a keyed hash (HMAC-SHA256 with a secret key in AWS Secrets Manager, versioned for rotation); a plain hash of a 10-digit number can be reversed by trying them all. Aadhaar is masked before a document can be shared, so the full number is never kept. Access is by role, and every access is logged. |
 | **Breach notification (DPDP and CERT-In)** | One incident record starts every clock: CERT-In within 6 hours (A-31), the Data Protection Board and affected borrowers without delay, lenders as their contracts require. The runbook names who sends what. |
 | **Log retention (CERT-In)** | 180 days of system logs kept in India; the audit log longer, in S3 with Object Lock. |
 | **Data stays in India** | Production in ap-south-1, DR in ap-south-2. No service that stores data outside India. Observability is CloudWatch in-region. The AI review sends code only, never data ([Part 2](../part-2/ai-review-setup.md)). |
@@ -31,24 +33,33 @@ against the caller (no "guess the ID" access).
 alter table application enable row level security;
 alter table application force row level security;
 
--- Wall 1: the tenant. An organisation's rows, or an independent agent's own rows.
--- Fails closed when the context is missing or empty.
-create policy tenant_isolation on application
+-- Policies are written per database role. A policy with no TO clause applies to every
+-- role, which would AND the agent rules onto staff sessions and hide everything from them.
+
+-- Agent sessions, wall 1: the tenant. Every row has an organisation (an independent agent has
+-- an organisation of one). Fails closed when the context is missing or empty.
+create policy tenant_isolation on application to app_agent
+  using (organisation_id = nullif(current_setting('app.org_id', true), '')::uuid);
+
+-- Agent sessions, wall 2: the actor inside the organisation. RESTRICTIVE, so it is ANDed
+-- with wall 1 (permissive policies are ORed, which would let a sub-agent see colleagues' rows).
+create policy actor_scope on application as restrictive to app_agent
   using (
-    organisation_id = nullif(current_setting('app.org_id', true), '')::uuid
-    or (organisation_id is null
-        and agent_id = nullif(current_setting('app.agent_id', true), '')::uuid)
+    current_setting('app.actor_scope', true) = 'org'            -- org admin
+    or agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
+    or agent_id in (                                             -- org manager: their active team
+      select r.agent_id from agent_organisation_role r
+      where r.manager_agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
+        and r.organisation_id  = nullif(current_setting('app.org_id', true), '')::uuid
+        and r.active_from <= current_date
+        and (r.active_to is null or r.active_to >= current_date))
   );
 
--- Wall 2: the actor inside the organisation. RESTRICTIVE, so it is ANDed with wall 1
--- (permissive policies are ORed together, which would let a sub-agent see colleagues' rows).
-create policy actor_scope on application as restrictive
-  using (
-    current_setting('app.actor_scope', true) = 'org'
-    or agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
-    or agent_id in (select id from agent
-                    where manager_agent_id = nullif(current_setting('app.agent_id', true), '')::uuid)
-  );
+-- Staff sessions get their own policies, one per staff role.
+create policy ops_read on application for select to role_ops using (true);
+create policy rm_scope on application for select to role_orenda_manager
+  using (agent_id in (select agent_id from rm_visible_agents));  -- agents of RMs under the caller
+create policy cxo_read on application for select to role_cxo_readonly using (true);
 ```
 
 - **The context is set per transaction.** One helper wraps every unit of work in a transaction that starts with
@@ -58,14 +69,20 @@ create policy actor_scope on application as restrictive
   rather than raising an error or matching everything.
 - **The app's database role is not the table owner and has no `BYPASSRLS`.** Migrations run as a separate owner
   role.
-- **Staff use the same connection pool.** The transaction helper also runs `SET LOCAL ROLE` to a staff role (ops,
-  finance, product, cxo_readonly). Each role's policies match its permissions, and those sessions are audited. One
-  pool, many roles, no extra connections.
+- **Staff use the same connection pool.** The transaction helper also runs `SET LOCAL ROLE` to a staff role
+  (`role_ops`, `role_finance`, `role_product`, `role_orenda_manager`, `role_cxo_readonly`). Agent policies are
+  written `TO app_agent`, so they never apply to staff. Each staff role has its own policies, matching the matrix in
+  §8.3. Staff sessions are audited. One pool, many roles, no extra connections.
+- **Org managers:** the team is read from `agent_organisation_role`, active memberships only. An Orenda manager's
+  agents come from the RM hierarchy (`relationship_manager.manager_rm_id` and `agent_rm_assignment`), through the
+  `rm_visible_agents` view.
 - **Workers** set the context from the job's payload and re-check that the job's records belong to that
   organisation.
 - **Documents** are served through short-lived signed URLs, re-authorised on every click.
 - **Foreign keys stay within one organisation.** They are composite, such as `(customer_id, organisation_id)`
   referencing `customer(id, organisation_id)`, so an application can't point at another organisation's customer.
+  `organisation_id` is `NOT NULL` everywhere (an independent agent has an organisation of one), so the check always
+  runs. PostgreSQL skips a composite foreign key when any of its columns is null.
 - **Tests in CI:** read another organisation's rows (must fail); reuse a pooled connection without setting the
   context (must see nothing); export a report as org A (must contain only org A).
 
@@ -111,6 +128,8 @@ The access is logged and reviewed every week.
 - **Webhooks:** signature check (HMAC or the lender's scheme), an IP allow-list where the lender supports it, and
   replay protection through the idempotency key.
 - **Edge:** WAF with rate limits and bot rules. OTP attempts limited per mobile number and per IP.
+- **Kafka:** brokers in private subnets, TLS between every client and broker, one SASL/SCRAM user per service
+  with topic ACLs, encrypted EBS volumes. Messages carry record IDs, not borrower data.
 - **Secrets:** stored in AWS Secrets Manager. Nothing lives in code or environment files. Keys are rotated.
 - **Least-privilege IAM** per service, and no wildcard policies (checked in CI).
 - **CI checks:** dependency and container scanning; secret scanning on every PR; migrations checked by a linter.

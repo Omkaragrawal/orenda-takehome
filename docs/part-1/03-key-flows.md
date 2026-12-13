@@ -89,14 +89,19 @@ sequenceDiagram
 1. **Store first, then answer.** The raw event and its outbox row are committed before the 200. If we crash before
    that, the lender retries.
 2. **Duplicates are dropped at the door.** The key is `UNIQUE(lender_id, idempotency_key)`. The key is the lender's
-   event id. If a lender sends none, it's a hash of (ARN, lender status, lender time).
+   event id. If a lender sends none, it's a hash of (ARN, lender status, lender time, payload hash), so two genuine
+   events with the same status but different content are both kept.
 3. **Applying an event is one transaction:** the status change, the disbursal, the expected payout events, the
    notification outbox row and marking the raw event processed. A crash part-way leaves nothing behind, and a replay
    finds the event already processed.
-4. **Order is decided by a transition table, not by timestamps.** Each canonical status has a rank, and
-   `lender_status_transition` lists the allowed moves.
+4. **Order is decided by a transition table, not by timestamps.** `lender_status_transition` lists every allowed
+   move explicitly:
    - **Skipping forward is fine:** `DISBURSED` can arrive without `APPROVED` ever being sent.
-   - **A move to a lower rank is ignored,** and recorded as `ignored_stale`.
+   - **Listed loops are fine:** underwriting → documents needed → underwriting is allowed because it's in the table.
+     A lender's request for documents also opens a `document_request`, so it's tracked as its own item and not only
+     as a status.
+   - **A move that isn't listed is ignored,** and recorded as `ignored_stale`. Milestone statuses (approved,
+     disbursed) carry a rank, so a late event below the current milestone is recognised as stale.
    - **Timestamps only break ties** between two allowed moves.
 5. **Allowed backwards moves are explicit.** `DISBURSED → CANCELLED` or `DISBURSED → FORECLOSED` is allowed, and it
    starts a clawback (flow 3.3) when the lender's effective date is within 90 days of disbursal.
@@ -126,11 +131,11 @@ sequenceDiagram
     participant Q as Kafka
     participant R as Repricing job
 
-    W->>DB: New Acme disbursal on 28 Jan, add to slab_state (rule, Acme, Jan)
+    W->>DB: New Acme disbursal on 28 Jan, add to agent_slab_state (rule, Acme, Jan)
     W->>DB: Volume crosses 1 crore, write reprice request to outbox
     DB-->>Q: Reprice (rule, Acme, Jan)
     Q-->>R: Reprice (rule, Acme, Jan)
-    R->>DB: Lock the slab_state row
+    R->>DB: Lock the agent_slab_state row, bump reprice_seq
     loop Every Acme disbursal in January
         R->>DB: target = net disbursed x 220 bps, rounded to the paisa
         R->>DB: booked = sum of expected + slab_adjusted for this loan and beneficiary
@@ -151,19 +156,32 @@ February, so on 28 Jan nothing has been paid and no money has to come back from 
    the second time, and crossing two slabs in one month is still correct.
 2. **One lock per rule, beneficiary and month.** Two disbursals crossing the slab at the same moment queue behind the
    same lock.
-3. **Idempotency key:** `slab:{disbursal}:{beneficiary}:{month}:{rule_version}:{slab}`.
-4. **Every party can have its own slab,** handled by the same job with its own `slab_state` row:
-   - the organisation total (as above);
-   - a sub-agent's own rule, if it had slabs;
-   - the lender's rule, on Orenda's monthly volume with that lender, which raises the expected receivable that
-     reconciliation checks.
-5. **Months follow the IST calendar.**
-   - At month close (a few days after month end) `slab_state` is frozen.
+3. **Idempotency key:** `slab:{disbursal}:{beneficiary}:{month}:{rule_version}:{reprice_seq}`. `reprice_seq` goes up on
+   every reprice, so a later reprice that lands on a slab used before still gets a new key.
+4. **Every party can have its own slab,** with its own state row:
+   - the organisation total (as above), in `agent_slab_state`;
+   - a sub-agent's own rule, if it had slabs, in `agent_slab_state` keyed by that agent;
+   - the lender's rule, on Orenda's monthly volume with that lender, in `lender_slab_state`. This raises the
+     expected receivable that reconciliation checks.
+
+   Each rule's `slab_scope` says what volume counts: the journey, the whole product, or everything with that lender.
+5. **When the organisation and a sub-agent cross slabs on the same day,** the job:
+   - always locks the organisation's state row first, then the sub-agent's, so two jobs can't deadlock;
+   - computes the organisation total first, then the sub-agent's share;
+   - checks that the share is not more than the total;
+   - gives the organisation total minus share as the organisation's share.
+6. **Months follow the IST calendar.**
+   - At month close (a few days after month end) the slab state rows are frozen.
    - A disbursal backdated into a closed month goes into the next open month as a prior-period adjustment.
    - A clawback after month close doesn't re-tier the closed month.
-6. **Already-paid loans:** if a loan in the month was already released and paid (a lender that paid early), the
+7. **Already-paid loans:** if a loan in the month was already released and paid (a lender that paid early), the
    positive difference is released in the next payout. It needs no new cash from the lender, because the agent
    uplift is Orenda's cost, but the loan must still be one whose lender payment matched.
+8. **Dropping back under a slab before month close.** Volume counts only loans that still stand. A cancellation or
+   clawback that takes Acme's January volume back under ₹1 crore before month close re-tiers **down** with the same
+   job: the target falls back to 200 bps, target minus booked is negative, and `reprice_seq` goes up. In an open month
+   nothing has normally been paid, so only expected amounts fall. If a loan was already paid (rule 7), the negative
+   difference becomes a recovery, netted like a clawback (flow 3.3). Once the month closes, its slab is final.
 
 ---
 
@@ -191,8 +209,8 @@ sequenceDiagram
     C-->>FIN: Recovery shows as pending for both payees
     FIN->>DB: Upload March statement (flow 3.4), the -13,275 line matches the credit note
     FIN->>P: April batch, made by one finance user, approved by another
-    P->>DB: Ravi line, +10,000 March loans, -7,200 recovery, net due 2,800, TDS 56
-    P->>B: Transfer 2,744 to Ravi (frozen bank account)
+    P->>DB: Ravi line, +10,000 March loans, -7,200 recovery. New FY, so TDS 200 on the full 10,000
+    P->>B: Transfer 2,600 to Ravi (frozen bank account)
     B-->>P: Settled, UTR
     P->>DB: Post paid and recovered events
 ```
@@ -201,9 +219,9 @@ sequenceDiagram
 
 | Party | Result |
 |---|---|
-| Ravi | Cash ₹7,056 + ₹2,744 = ₹9,800, plus TDS ₹144 + ₹56 = ₹200. That's 2% of his true earnings of ₹10,000, so netting made the TDS right without changing anything already filed. |
+| Ravi | Cash ₹7,056 + ₹2,600 = ₹9,656, plus TDS ₹144 + ₹200 = ₹344, makes ₹10,000, his true earnings. The financial year ended on 31 Mar, between the clawback and this transfer, so the fallback applies: TDS from the closed year isn't changed, the new commission is taxed in full, and the recovery is taken in full (A-10). |
 | Acme | ₹2,124 recovery (the ₹2,088 it received + ₹36 TDS), taken from Acme's next transfer. Its GST reversal waits for Acme's own credit note. |
-| Lender A | Its March statement takes back ₹13,275, matched to Orenda's credit note. |
+| Lender A | Its March statement takes back ₹13,275, matched to Orenda's credit note. Its TDS on that statement is on the new commission only, for the same year-end reason (A-17). |
 | Orenda | Revenue and expense for L-1001 both go back to zero. |
 
 **The rules:**
@@ -211,8 +229,10 @@ sequenceDiagram
    - not yet released: the expected amount is cancelled, a memo with no money;
    - released but not paid: the payable is reversed with a journal entry;
    - paid: the amount becomes a `recovery_receivable` for that payee.
-2. **Recovery is netted** from the payee's next transfers. TDS is worked out on the amount due after netting
-   (A-10). A transfer is never negative: anything left carries forward.
+2. **Recovery is netted** from the payee's next transfers. Within one financial year, TDS is worked out on the amount
+   due after netting, so the payee's TDS stays at exactly the configured % of what they truly earned. Had this
+   clawback been netted in the same year, Ravi would have ₹2,800 due, TDS ₹56 and ₹2,744 transferred. Across a year
+   end, the fallback above applies (A-10). A transfer is never negative: anything left carries forward.
 3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, a `recovery_transferred` event
    moves the debt to the organisation (A-09). For an organisation paid `org_only`, the organisation owes it from the
    start.
@@ -228,7 +248,7 @@ pays its total. Here are two of the loans:
 
 | ARN | Our expected | Statement | Result |
 |---|---|---|---|
-| `LA-778201` (L-1001) | ₹11,250 + ₹2,025 GST | ₹11,250 + ₹2,025 GST | **matched**: cash allocated, Ravi and Acme released |
+| `LA-778201` (L-1001) | ₹11,250 + ₹2,025 GST − ₹225 lender TDS | ₹11,250 + ₹2,025 GST − ₹225 TDS | **matched**: cash allocated, Ravi and Acme released |
 | `LA-778940` (L-1002) | 250 bps × ₹4,50,000 = ₹11,250 | 225 bps = ₹10,125 | **rate_mismatch** ₹1,125: held, goes to finance |
 
 ```mermaid
@@ -260,7 +280,7 @@ Released lines then go into the next payout batch, which a finance maker creates
 approves (flow 3.3 shows the bank step).
 
 **Matching is three-way:** what we expect (disbursals × lender rule), what the statement says, and the cash the bank
-actually received. A loan is released only when its statement line is matched **and** fully allocated from a real
+actually received. Expected cash is commission + GST − the TDS the lender deducts at its configured rate (A-17). A loan is released only when its statement line is matched **and** fully allocated from a real
 bank receipt.
 
 | Class | Meaning | What happens |
@@ -271,6 +291,7 @@ bank receipt.
 | missing_loan | We have a disbursal the statement doesn't include | Exception; chase the lender; payees held |
 | unknown_loan | Statement has an ARN we don't know | Exception; ops investigates (for example a loan made outside the platform) |
 | credit-note line | Negative line for a clawback | Matched to Orenda's credit note, not to a disbursal |
+| lender_tds_mismatch | Only the TDS deducted differs from the lender's configured rate | Exception to finance; checked against the lender's TDS certificate, not treated as a short payment |
 | in_transit | Disbursed just before the cutoff | Not an error; expected in the next statement |
 | cash short or long | Bank receipt differs from the statement total | Lines are funded in order of match, and the rest is held until the cash arrives |
 

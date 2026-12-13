@@ -5,11 +5,12 @@ flowchart LR
     CP --> API
     L1[API lenders] -- webhooks --> API
     API --> PG[(PostgreSQL: data, ledger, outbox)]
-    PG -.-> K[[Kafka, MSK Serverless]]
+    PG -.-> K[[Kafka on EC2, 3 brokers]]
     K -.-> W[Workers: lenders, notifications, payouts, recon]
     K -.-> P[Python: statement parser, document masking]
     W --> PG
     P --> PG
     W -.-> L1
-    W -.-> X[KYC, WhatsApp/SMS, bank]
+    W -.-> X[KYC, WhatsApp/SMS, bank file]
+    API --> OTP[SMS vendor: OTP, sync]
     OPS[Ops console] -. manual status for portal and email lenders .-> API

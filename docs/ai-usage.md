@@ -35,6 +35,6 @@ credit exposure, and I checked it against how payouts work today, so I replaced 
 
 ## Checks
 
-I reviewed every file before committing it. Diagrams were rendered to check their syntax, and the worked-loan figures
+I reviewed the design decisions and the documents before committing them. Diagrams were rendered to check their syntax, and the worked-loan figures
 were recalculated independently. No borrower data, real agent data or Orenda confidential data was sent to any tool
 beyond the brief and the sample sheet I was given.

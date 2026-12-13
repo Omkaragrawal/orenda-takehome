@@ -27,7 +27,7 @@ payout batches arrive together.
 | RDS PostgreSQL | db.m7g.large Multi-AZ | 280 | db.r7g.xlarge Multi-AZ + 1 read replica for reports | 1,050 |
 | RDS storage + backups | 200 GB gp3 | 60 | 500 GB gp3 | 180 |
 | ECS on EC2 | 3× m7g.large (2 vCPU, 8 GB) + disks | 220 | 6× m7g.xlarge | 780 |
-| Kafka (MSK Serverless) | 1 cluster, ~90 partitions, light data | 680 | more partitions and data | 800 |
+| Kafka (self-hosted on EC2) | 3× m7g.large brokers, one per AZ, 200 GB gp3 each | 250 | 3× m7g.xlarge, 500 GB gp3 each | 520 |
 | Load balancer | 1 ALB | 30 | 1 ALB, more traffic | 60 |
 | NAT gateways + VPC endpoints | 2 NAT (one per AZ), endpoints for S3, KMS, ECR, logs | 170 | same, more traffic | 250 |
 | S3 | documents, statements, audit copy | 15 | | 50 |
@@ -37,7 +37,7 @@ payout batches arrive together.
 | GuardDuty, CloudTrail, Config | | 50 | | 120 |
 | DR in ap-south-2 | snapshot copies, S3 replication | 50 | | 150 |
 | Staging environment | smaller copy; Kafka runs in a container there | 280 | | 400 |
-| **Infrastructure total** | | **≈ $2,000 (≈ ₹1.7 lakh)** | | **≈ $4,350 (≈ ₹3.7 lakh)** |
+| **Infrastructure total** | | **≈ $1,575 (≈ ₹1.35 lakh)** | | **≈ $4,060 (≈ ₹3.45 lakh)** |
 
 ## 6.3 Pay-per-use vendors
 
@@ -50,15 +50,15 @@ payout batches arrive together.
 | AI PR review on Bedrock (Part 2) | ≈ ₹20,000 | ≈ ₹25,000 |
 | **Vendor total** | **≈ ₹1 lakh ($1,200)** | **≈ ₹3.45 lakh ($4,050)** |
 
-**All in:** about ₹2.7 lakh a month today, and about ₹7.2 lakh a month at 15,000 agents.
+**All in:** about ₹2.35 lakh a month today, and about ₹6.9 lakh a month at 15,000 agents.
 
 **Not cloud, but it matters:** the ops manual path for about 13 lenders, KYC review and the exception queue are
 people's time. They shrink as more lenders move to API and as the parser covers more statement formats.
 
 ## 6.4 Biggest drivers and levers
 
-1. **Messaging grows with every status change.** At 15k agents, WhatsApp plus SMS (₹2.4 lakh) is about two-thirds of the
-   infrastructure bill (₹3.7 lakh). If agents get 2× the messages assumed here, messaging is the largest line. Levers:
+1. **Messaging grows with every status change.** At 15k agents, WhatsApp plus SMS (₹2.4 lakh) is about 70% of the
+   infrastructure bill (₹3.45 lakh). If agents get 2× the messages assumed here, messaging is the largest line. Levers:
    - send only the statuses agents care about, and roll the rest into a daily digest;
    - show in-app notifications first;
    - send WhatsApp messages while the agent's chat window is open, where utility messages cost less.
@@ -67,6 +67,8 @@ people's time. They shrink as more lenders move to API and as the parser covers 
 3. **Logs.** Log structured events, not payloads. Borrower data is never logged anyway. Keep 180 days hot and archive
    the rest to S3 (A-31).
 4. **NAT traffic.** VPC endpoints for S3 and the other AWS services keep most traffic off the NAT gateway.
-5. **Kafka's fixed cost.** MSK Serverless charges by the cluster-hour, about $560 a month before any message is sent. That's a large share of today's bill for our volume. A small provisioned MSK cluster is the lever if it stays that way.
+5. **Kafka.** Self-hosted brokers cost about $250 a month, against about $680 for MSK Serverless, whose cluster-hour
+   fee alone is about $560 before any message is sent. The real cost is the team's time on upgrades and broker
+   health. If that grows, provisioned MSK runs the same Kafka API, so switching changes no application code.
 
-Not included: people, the AWS support plan, the bank's payout fees, taxes on these services.
+Not included: people, the AWS support plan, taxes on these services.

@@ -79,7 +79,7 @@ flowchart TB
     end
 
     subgraph Async
-        KAF[[Kafka: Amazon MSK Serverless, retry and dead-letter topics]]
+        KAF[[Kafka on EC2: 3 brokers, one per AZ, retry and dead-letter topics]]
         EBS[EventBridge Scheduler]
     end
 
@@ -104,7 +104,8 @@ flowchart TB
     PRS --> S3
     WRK -.-> LENDERS
     WRK -.-> KYCX[KYC provider]
-    WRK -.-> MSGX[WhatsApp, SMS incl. OTP, email]
+    WRK -.-> MSGX[WhatsApp, SMS, email notifications]
+    API --> OTPX[SMS vendor for OTP, sync, with a backup vendor]
     WRK -.-> BANKX[Bank: payout API, status, statements]
     BANKX -.-> WRK
 ```
@@ -115,7 +116,10 @@ call, but nobody is waiting on it.
 
 **Login, built in rather than bought:**
 - **Agents and customers** use our own OTP. The OTP is hashed, expires quickly, and attempts are limited per mobile
-  and per IP. It's sent through our DLT-registered SMS vendor, and AdonisJS auth issues the session token.
+  and per IP. AdonisJS auth issues the session token.
+- **OTP is sent synchronously,** straight from the API to our DLT-registered SMS vendor, with a short timeout and a
+  backup vendor. It never waits in Kafka behind month-end notification or reconciliation traffic, so logins and
+  customer consents aren't slowed down by batch work.
 - **Staff** sign in with SSO through Orenda's identity provider (OIDC). Roles and scopes live in our tables.
 
 **Document intake:**
@@ -125,7 +129,8 @@ call, but nobody is waiting on it.
 
 Only clean, masked documents can be shared with a lender.
 
-**Bank:** payouts go out through the bank's payout API (or a signed file where the bank only supports files).
+**Bank:** in R1, payouts go out as a signed bank file and the bank's UTRs are imported back. The bank's payout API
+replaces the file later, on the same data model.
 Settlement status and the bank statement come back to the payout and recon workers.
 
 **Email-only lenders:** in R1 ops records their statuses in the console. Reading the shared mailbox automatically is
@@ -140,6 +145,9 @@ left for a later release.
 - `document worker`: Python as well, for OCR-based Aadhaar masking. It shares the parser's image.
 
 There is one repository, one database and one migration history.
+
+**Kafka brokers** run outside ECS, on three Graviton EC2 instances, one per availability zone, in KRaft mode (no
+ZooKeeper), with replication factor 3, at least 2 in-sync replicas, and encrypted EBS volumes.
 
 **The async backbone:**
 - **Outbox first.** A service writes its change and an `outbox` row in the **same transaction**. The relay then
@@ -158,7 +166,7 @@ There is one repository, one database and one migration history.
 
 | Synchronous (user waits) | Asynchronous (Kafka) |
 |---|---|
-| Log in (OTP or SSO), create an application, upload documents | Malware scan and Aadhaar masking; send the application to each lender |
+| Log in (OTP sent directly to the SMS vendor, or SSO), create an application, upload documents | Malware scan and Aadhaar masking; send the application to each lender |
 | Customer consent page (OTP) | Map lender statuses, apply them to timelines |
 | Webhook intake: verify, store raw, answer 200 | Notifications (WhatsApp, SMS, email) |
 | Ops records a status by hand (stored raw, then queued) | TAT checks and alerts |

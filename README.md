@@ -59,10 +59,11 @@ Orenda pays Ravi and Acme each their own share. Example rates: TDS 2%, GST 18%.
 | 10 Feb | Lender A's statement matches on ARN, and the bank receipt matches. Another loan, L-1002, is short ₹1,125, so only that loan is held ([flow 3.4](docs/part-1/03-key-flows.md#34-a-lender-statement-that-doesnt-match-our-records)) | L-1001 released |
 | 12 Feb | Payout batch, approved by a second person | Ravi ₹7,200 − ₹144 TDS = **₹7,056**; Acme ₹1,800 + ₹324 GST − ₹36 TDS = **₹2,088** |
 | 20 Mar | Foreclosed on day 67, inside the 90-day window: clawback ([flow 3.3](docs/part-1/03-key-flows.md#33-clawback-after-the-agent-has-been-paid)) | Credit note to Lender A; ₹7,200 to recover from Ravi, ₹2,124 from Acme |
-| 12 Apr | Ravi earns ₹10,000 on other loans; the recovery is netted off | ₹10,000 − ₹7,200 = ₹2,800 due, TDS ₹56, bank transfer **₹2,744** |
+| 12 Apr | Ravi earns ₹10,000 on other loans, and the ₹7,200 is recovered from this transfer. The financial year ended on 31 Mar, so the year-end fallback applies (A-10) | TDS 2% of the full ₹10,000 = ₹200; ₹10,000 − ₹200 − ₹7,200 = bank transfer **₹2,600** |
 
-**Check:** Ravi received ₹7,056 + ₹2,744 = ₹9,800 in cash, plus ₹200 TDS. ₹200 is 2% of his true earnings of
-₹10,000. Every step is a payout event, and every movement of money is a balanced journal entry, listed in
+**Check:** Ravi received ₹7,056 + ₹2,600 = ₹9,656 in cash, plus ₹144 + ₹200 = ₹344 TDS, which adds up to his true
+earnings of ₹10,000. Within one financial year, netting would instead tax only the ₹2,800 left (TDS ₹56, transfer
+₹2,744). Every step is a payout event, and every movement of money is a balanced journal entry, listed in
 [02-database §2.6](docs/part-1/02-database.md#26-worked-loan-l-1001-in-the-ledger). Months later, finance can trace
 any payout back to the rule version, the lender's statement line and the original webhook
 ([§2.5](docs/part-1/02-database.md#25-explaining-a-payout-months-later)).
