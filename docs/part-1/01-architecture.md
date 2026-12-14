@@ -15,12 +15,12 @@ sections below break this picture down.
 ```mermaid
 flowchart LR
     subgraph People
-        AG[Agents, sub-agents, org admins and org managers]
+        AG[Agents, sub-agents, RMs who are senior agents, org admins and org managers]
         BO[Customers: consent page only]
         OPS[Ops]
         PRD[Product]
         FIN[Finance]
-        MGR[Orenda managers and CXO]
+        MGR[CXO]
         TECH[Tech and admin]
     end
 
@@ -60,7 +60,7 @@ Lenders have no portal on our side (see [04-decisions.md](04-decisions.md)).
 ```mermaid
 flowchart TB
     subgraph Clients
-        WEB[Next.js agent and org app, admin-framework consoles for ops, product, finance, managers and CXO]
+        WEB[Next.js agent and org app, admin-framework consoles for ops, product, finance and CXO]
         CON[Consent page: public, signed link, OTP]
     end
 
@@ -198,8 +198,8 @@ its events.
 
 | Module | Owns | Main jobs |
 |---|---|---|
-| Identity and access | `mobile`, `app_user`, `otp`, `relationship_manager`, `agent_rm_assignment`, `role`, `permission`, `user_role` | OTP login, staff SSO, roles, RM hierarchy, break-glass |
-| Organisations and agents | `organisation`, `agent`, `agent_organisation_role`, `kyc_check`, `bank_account` | Onboarding, KYC, upgrade to organisation, payout mode, bank changes |
+| Identity and access | `mobile`, `app_user`, `otp`, `role`, `permission`, `user_role` | OTP login, staff SSO, roles, break-glass |
+| Organisations and agents | `organisation`, `agent`, `agent_organisation_role`, `agent_manager_assignment`, `agent_hierarchy`, `kyc_check`, `bank_account` | Onboarding, KYC, upgrade to organisation, payout mode, bank changes, RM hierarchy |
 | Customers and consent | `customer`, `consent`, `disclosure` | OTP consent, consent withdrawal, data requests |
 | Applications | `application`, `document` | Create, upload, mask Aadhaar, purge |
 | Lender integration | `lender`, `lender_product`, `lender_product_journey`, `application_lender`, `lender_event_raw`, `lender_status_map`, `lender_status_transition`, `status_event`, `document_request`, `disbursal` | Adapters, webhooks, ops entry, timelines, TAT |
@@ -220,7 +220,7 @@ its events.
 | Ops | Ops console | Agents, applications, timelines; documents only while a task needs them | KYC decisions, manual lender status, status sheets, payee assignment for `TBC` |
 | Product | Product console | Lenders, products, journeys, rules | Create a rule (maker) or approve another person's rule (checker) |
 | Finance | Finance console | Lender receivables, payee balances, statements, exceptions | Upload statements, resolve exceptions, make or approve payout batches |
-| Orenda manager | Manager views | The RMs and agents under them | Nothing financial |
+| RM (a senior agent) | Agent area plus a team view | Applications and timelines of every agent under them, in any organisation, read-only; no borrower documents or earnings of others | Their own applications only |
 | CXO | Dashboards | Everything, read-only, borrower data masked | Nothing |
 | Tech and admin | Admin tools | Config and logs, no borrower personal data by default | Config; break-glass access is time-limited, needs a reason and is logged |
 | Lender | No portal | — | Sends webhooks or receives API calls |

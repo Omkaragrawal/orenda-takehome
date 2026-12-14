@@ -53,12 +53,17 @@ create policy actor_scope on application as restrictive to app_agent
         and r.organisation_id  = nullif(current_setting('app.org_id', true), '')::uuid
         and r.active_from <= current_date
         and (r.active_to is null or r.active_to >= current_date))
+    or agent_id in (select rm_team_agents())                     -- RM: their team (read-only, below)
   );
+
+-- Agent sessions, the RM path: an RM sees the applications of every agent under them, in any
+-- organisation, read-only. rm_team_agents() reads agent_hierarchy for app.agent_id; it is a
+-- SECURITY DEFINER function, so agent sessions can't read the hierarchy table directly.
+create policy rm_team on application for select to app_agent
+  using (agent_id in (select rm_team_agents()));
 
 -- Staff sessions get their own policies, one per staff role.
 create policy ops_read on application for select to role_ops using (true);
-create policy rm_scope on application for select to role_orenda_manager
-  using (agent_id in (select agent_id from rm_visible_agents));  -- agents of RMs under the caller
 create policy cxo_read on application for select to role_cxo_readonly using (true);
 ```
 
@@ -70,12 +75,12 @@ create policy cxo_read on application for select to role_cxo_readonly using (tru
 - **The app's database role is not the table owner and has no `BYPASSRLS`.** Migrations run as a separate owner
   role.
 - **Staff use the same connection pool.** The transaction helper also runs `SET LOCAL ROLE` to a staff role
-  (`role_ops`, `role_finance`, `role_product`, `role_orenda_manager`, `role_cxo_readonly`). Agent policies are
+  (`role_ops`, `role_finance`, `role_product`, `role_cxo_readonly`). Agent policies are
   written `TO app_agent`, so they never apply to staff. Each staff role has its own policies, matching the matrix in
   §8.3. Staff sessions are audited. One pool, many roles, no extra connections.
-- **Org managers:** the team is read from `agent_organisation_role`, active memberships only. An Orenda manager's
-  agents come from the RM hierarchy (`relationship_manager.manager_rm_id` and `agent_rm_assignment`), through the
-  `rm_visible_agents` view.
+- **Two kinds of team.** An org manager's team is inside their organisation, from `agent_organisation_role` (active
+  memberships only), and they can work on it. An RM's team can span organisations, from `agent_hierarchy`, and is
+  read-only: the `rm_team` policy is `for select`, and RMs never see their team's borrower documents or earnings.
 - **Workers** set the context from the job's payload and re-check that the job's records belong to that
   organisation.
 - **Documents** are served through short-lived signed URLs, re-authorised on every click.
@@ -88,22 +93,22 @@ create policy cxo_read on application for select to role_cxo_readonly using (tru
 
 ## 8.3 Roles and permissions
 
-| Permission | Agent | Org admin | Org manager | Ops | Product | Finance | Orenda manager | CXO | Tech/admin |
+| Permission | Agent | Org admin | Org manager | RM (senior agent) | Ops | Product | Finance | CXO | Tech/admin |
 |---|---|---|---|---|---|---|---|---|---|
-| Own applications | ✓ | ✓ | ✓ (team) | view | — | — | view (team) | view | — |
-| Borrower documents | own | org | team | while a task needs them | — | — | — | — | break-glass |
-| Agent KYC decision | — | — | — | ✓ | — | — | — | — | — |
-| Manual lender status, status sheets | — | — | — | ✓ | — | — | — | — | — |
-| Lenders, products, journeys | — | — | — | view | ✓ | view | — | view | — |
-| Create rate rule (maker) | — | — | — | — | ✓ | — | — | — | — |
-| Approve rate rule (checker, not the maker) | — | — | — | — | ✓ | — | — | — | — |
-| Upload statements, approve ≤ ₹1 batches | — | — | — | — | — | ✓ | — | — | — |
-| Resolve an exception > ₹1, accept a lender shortfall, write off a recovery (maker, then a different checker) | — | — | — | — | — | ✓ | — | — | — |
-| Create payout batch (maker) | — | — | — | — | — | ✓ | — | — | — |
-| Approve payout batch (checker, not the maker) | — | — | — | — | — | ✓ | — | — | — |
-| Own earnings | if visible | org | — | — | — | all | — | all | — |
+| Own applications | ✓ | ✓ | ✓ (team) | ✓ own; view (team) | view | — | — | view | — |
+| Borrower documents | own | org | team | own only | while a task needs them | — | — | — | break-glass |
+| Agent KYC decision | — | — | — | — | ✓ | — | — | — | — |
+| Manual lender status, status sheets | — | — | — | — | ✓ | — | — | — | — |
+| Lenders, products, journeys | — | — | — | — | view | ✓ | view | view | — |
+| Create rate rule (maker) | — | — | — | — | — | ✓ | — | — | — |
+| Approve rate rule (checker, not the maker) | — | — | — | — | — | ✓ | — | — | — |
+| Upload statements, approve ≤ ₹1 batches | — | — | — | — | — | — | ✓ | — | — |
+| Resolve an exception > ₹1, accept a lender shortfall, write off a recovery (maker, then a different checker) | — | — | — | — | — | — | ✓ | — | — |
+| Create payout batch (maker) | — | — | — | — | — | — | ✓ | — | — |
+| Approve payout batch (checker, not the maker) | — | — | — | — | — | — | ✓ | — | — |
+| Own earnings | if visible | org | — | own, if visible; never the team's | — | — | all | all | — |
 | Payout mode, sub-agent visibility | — | ✓ | — | — | — | — | — | — | — |
-| Dashboards | — | org | team | ops | product | finance | team | all | system |
+| Dashboards | — | org | team | team | ops | product | finance | all | system |
 | Config, logs | — | — | — | — | — | — | — | — | ✓ |
 
 **Break-glass:** tech gets time-limited access to production data only with a reason and a second person's approval.

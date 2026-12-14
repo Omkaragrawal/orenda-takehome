@@ -376,5 +376,6 @@ Talk track (~1 min): Close with the riskiest assumptions and how they're tested 
 | Ops | Agents, applications, timelines | KYC, manual status, payee for TBC |
 | Product | Lenders, products, journeys, rules | Rules (maker or checker) |
 | Finance | Receivables, balances, statements | Exceptions, payout batches (maker or checker) |
-| Orenda manager / CXO | RMs and agents under them / everything read-only | Nothing financial |
+| RM (senior agent) | Applications of every agent under them, any org, read-only | Own applications only |
+| CXO | Everything, read-only | Nothing |
 | Tech / admin | Config and logs, no customer PII | Config; break-glass, time-boxed and logged |

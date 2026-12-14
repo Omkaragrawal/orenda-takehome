@@ -11,6 +11,9 @@ float. Every calculated amount (base × rate ÷ 100) is rounded half-up to the p
 - **Agent:** a person who sells loans. Every agent belongs to an organisation, as its admin, a manager or a
   sub-agent. An independent agent gets an **organisation of one** (`kind = individual`) with themselves as admin, so
   every tenant row has an organisation.
+- **RM (relationship manager):** a senior agent who brings in and looks after other agents, in any organisation.
+  An RM is the same `agent` record with the `rm` role, and may sell loans too. RMs can see their team's applications
+  but earn nothing on them. An RM's own manager is also an agent.
 - **Payee:** whoever receives a payout, either an organisation or an agent. This is a role, not a table.
 - **Customer:** the borrower.
 - **Journey:** a lender product's variant (for example "10 Sec" or "Prime-OD"). Rates are set per lender + product +
@@ -29,9 +32,9 @@ erDiagram
     agent ||--o{ agent_organisation_role : "belongs via"
     organisation ||--o{ bank_account : "paid into"
     agent ||--o{ bank_account : "paid into"
-    relationship_manager |o--o{ relationship_manager : "reports to"
-    relationship_manager ||--o{ agent_rm_assignment : "manages"
-    agent ||--o{ agent_rm_assignment : "assigned"
+    agent ||--o{ agent_manager_assignment : "is looked after via"
+    agent |o--o{ agent_manager_assignment : "looks after (RM)"
+    agent ||--o{ agent_hierarchy : "everyone under them"
     agent ||--o{ application : "creates"
     customer ||--o{ application : "applies in"
     customer ||--o{ consent : "gives"
@@ -90,15 +93,17 @@ erDiagram
         date active_from
         date active_to
     }
-    relationship_manager {
-        uuid id PK
-        uuid user_id FK
-        uuid manager_rm_id FK "e.g. regional sales manager"
-    }
-    agent_rm_assignment {
+    agent_manager_assignment {
         uuid agent_id FK
-        uuid sourcing_rm_id FK
-        uuid current_rm_id FK
+        uuid sourcing_manager_agent_id FK "the RM who brought them in"
+        uuid current_manager_agent_id FK "the RM who looks after them now"
+        date active_from
+        date active_to
+    }
+    agent_hierarchy {
+        uuid ancestor_agent_id FK "an RM, or an RM's manager"
+        uuid descendant_agent_id FK "everyone below them"
+        int depth
     }
     customer {
         uuid id PK
@@ -325,8 +330,8 @@ erDiagram
 | `agent_organisation_role` | agent, organisation, role (admin, manager, sub_agent), `manager_agent_id`, active dates | Membership. Every organisation has an `admin` row from the start. History is kept by dates. |
 | `kyc_check` | organisation or agent, PAN check, Aadhaar-based check reference (masked), penny-drop result, reviewer, decided_at | Only results and references, never the full Aadhaar number. |
 | `bank_account` | organisation or agent (exactly one), encrypted account, IFSC, penny-drop result, `active_from` (after a 48-hour cooling-off) | A change creates a new row. A payout line points to the exact row it was approved with. |
-| `relationship_manager` | `user_id`, `manager_rm_id` | Orenda's RM hierarchy: each RM points to their manager (e.g. a regional sales manager). |
-| `agent_rm_assignment` (+ history) | agent, `sourcing_rm_id`, `current_rm_id` | Which RM brought the agent in and who manages them now. An Orenda manager sees the agents of every RM under them. |
+| `agent_manager_assignment` (+ history by dates) | agent, `sourcing_manager_agent_id`, `current_manager_agent_id`, active dates | The RM hierarchy, made of agents. Which RM brought the agent in and who looks after them now; the RM's own manager is the RM's row here. One active row per agent. A trigger rejects a change that would make an agent their own manager, directly or further up. |
+| `agent_hierarchy` | `ancestor_agent_id`, `descendant_agent_id`, `depth` | Everyone under each RM, at any depth, kept up to date in the same transaction as an assignment change. It lets row-level security answer "is this agent in my team?" with one indexed lookup. |
 | `role`, `permission`, `user_role` | role → permission, user → role with an optional scope | Matrix in [08-security-compliance.md](08-security-compliance.md). |
 
 **Upgrading an agent to an organisation:**
