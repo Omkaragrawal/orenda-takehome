@@ -3,6 +3,13 @@
 **In one line:** one modular application (TypeScript on Node.js) over one PostgreSQL database, with queues for
 everything slow or external, all in AWS Mumbai.
 
+## 1.0 High-level design
+
+![High-level design](hld.svg)
+
+Solid arrows: the caller waits. Dashed arrows: asynchronous, through Kafka. Source: [hld.mmd](hld.mmd). The
+sections below break this picture down.
+
 ## 1.1 Who uses it and what plugs in
 
 ```mermaid

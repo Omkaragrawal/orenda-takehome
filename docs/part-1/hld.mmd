@@ -1,0 +1,75 @@
+%%{init: {"flowchart": {"nodeSpacing": 30, "rankSpacing": 45, "wrappingWidth": 260}}}%%
+flowchart TB
+    %% High-level design. Solid arrow: the caller waits. Dashed arrow: asynchronous, through Kafka.
+
+    subgraph L1["Who uses it"]
+        direction LR
+        AG["Agents, sub-agents, org admins, org managers"]
+        STAFF["Orenda staff: ops, product, finance, managers, CXO, tech"]
+        CUS["Customers: consent page only (OTP)"]
+    end
+
+    subgraph L2["AWS ap-south-1 Mumbai · ECS on EC2, 2 availability zones"]
+        direction TB
+        EDGE["WAF + load balancer"]
+        subgraph APP["Synchronous: a request waits only for our own database"]
+            direction LR
+            WEB["Next.js agent and org app"]
+            ADM["Back-office consoles (admin UI framework)"]
+            API["API: AdonisJS modular monolith<br/>identity · organisations · customers and consent · applications ·<br/>lender integration · commission rules · money · payouts · reconciliation · reporting"]
+            SCH["Scheduler (2 replicas, 1 leader)"]
+        end
+        subgraph DATA["Data"]
+            direction LR
+            PG[("RDS PostgreSQL Multi-AZ<br/>business tables · double-entry ledger · append-only payout events<br/>outbox · row-level security per organisation")]
+            S3[("S3, KMS-encrypted: documents, statements<br/>audit copy with Object Lock")]
+        end
+        subgraph ASYNC["Asynchronous"]
+            direction LR
+            KAF[["Kafka on EC2: 3 brokers, 1 per AZ<br/>keyed by application-lender or payee · retry and dead-letter topics"]]
+            WRK["Workers (same AdonisJS code)<br/>lender adapters · status mapping · notifications<br/>slab repricing · clawback · payouts · reconciliation"]
+            PRS["Statement parser (Python)"]
+            DOCW["Document worker, own instances<br/>ClamAV scan + Aadhaar masking (OCR)"]
+        end
+    end
+
+    subgraph L3["Outside systems"]
+        direction LR
+        LAPI["~12 lenders: API + webhooks"]
+        LMAN["~13 lenders: portal, email, Excel<br/>(ops updates them by hand)"]
+        BANK["Bank: payout file + UTRs, statement"]
+        KYC["KYC: PAN, Aadhaar check, penny drop"]
+        MSG["WhatsApp, email"]
+        SMS["SMS vendors: OTP (backup vendor)"]
+        IDP["Orenda identity provider: staff SSO"]
+    end
+
+    DR[("DR in ap-south-2 Hyderabad: backup copies, S3 replication")]
+
+    AG --> EDGE
+    STAFF --> EDGE
+    CUS --> EDGE
+    LAPI -- webhooks: stored, then 200 --> EDGE
+    EDGE --> WEB & ADM & API
+    WEB --> API
+    ADM --> API
+    STAFF -. sign-in .-> IDP
+
+    API --> PG
+    API --> S3
+    API -- OTP, sync --> SMS
+    SCH -. timed jobs .-> PG
+
+    PG -. outbox relay .-> KAF
+    KAF -.-> WRK & PRS & DOCW
+    WRK --> PG
+    PRS --> PG
+    DOCW --> PG
+    PRS --> S3
+    DOCW --> S3
+
+    WRK -.-> LAPI & BANK & KYC & MSG
+    STAFF -. ops console .-> LMAN
+
+    PG -.-> DR
+    S3 -.-> DR

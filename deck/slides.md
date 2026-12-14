@@ -96,6 +96,28 @@ Talk track (~2 min): One deployable codebase. The API and the workers share code
 
 ---
 
+## High-level design
+
+![bg right:52% contain](../docs/part-1/hld.svg)
+
+<div class="small">
+
+- **Users** come in through one door: WAF + load balancer.
+- **Synchronous tier:** Next.js agent app, back-office consoles, the AdonisJS API (modular monolith) and the scheduler. A request waits only for our own database.
+- **Data:** PostgreSQL holds the ledger, payout events, outbox and row-level security; S3 holds documents, statements and the locked audit copy.
+- **Asynchronous tier:** the outbox feeds Kafka (3 brokers), which feeds the workers, the statement parser and the document worker.
+- **Outside:** lenders, the bank, KYC, WhatsApp and email, SMS, staff sign-in. Backups copy to Hyderabad.
+
+Solid arrows: the caller waits. Dashed: through Kafka.
+
+</div>
+
+<!--
+Talk track (~1.5 min): The whole system on one page, top to bottom. People come in through the WAF. Anything a user waits for touches only our database. Everything slow or external goes out through the outbox and Kafka, and the workers call the lenders, the bank, KYC and messaging. The next slides zoom into the data model and the four flows.
+-->
+
+---
+
 ## Data model: the tables that hold the money
 
 ![w:1150 center](assets/data-model.svg)
@@ -144,7 +166,7 @@ Illustrative rule (rates are flat today): Acme gets 2% up to ₹1 crore a month,
 
 | Step | What happens |
 |---|---|
-| Lock | `slab_state` row for (rule, Acme, January) |
+| Lock | `agent_slab_state` row for (rule, Acme, January) |
 | For each January loan | target = Net Disbursed × 2.2%; booked = everything already expected; post **target − booked** |
 | L-1001 | Org total ₹9,000 → ₹9,900. Ravi's own 1.6% is unchanged, so Acme's share goes **₹1,800 → ₹2,700** |
 | Why it's easy | Payout happens after the lender pays, so on 28 Jan **nothing has been paid yet**; only expected amounts move |
