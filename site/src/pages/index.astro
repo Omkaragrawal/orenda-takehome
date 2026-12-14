@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/Hero.astro';
+import Story from '../components/Story.astro';
+import Paths from '../components/Paths.astro';
+import SystemMap from '../components/SystemMap.astro';
+import Walkthrough from '../components/Walkthrough.astro';
+import BriefDeck from '../components/BriefDeck.astro';
+---
+
+<Base title="Orenda take-home · System design overview">
+  <Hero />
+  <Story />
+  <Paths />
+  <SystemMap />
+  <Walkthrough />
+  <BriefDeck />
+</Base>
+
+<script>
+  // Presenting from the site: ↑/↓ (and PageUp/PageDown) move section by section, Esc jumps to the map.
+  const sections = [...document.querySelectorAll<HTMLElement>('[data-section]')];
+  const current = () => {
+    const mid = innerHeight * 0.35;
+    let idx = 0;
+    sections.forEach((s, i) => s.getBoundingClientRect().top <= mid && (idx = i));
+    return idx;
+  };
+  window.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const go = (i: number) => sections[Math.max(0, Math.min(sections.length - 1, i))]?.scrollIntoView({ behavior: 'smooth' });
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') (e.preventDefault(), go(current() + 1));
+    if (e.key === 'ArrowUp' || e.key === 'PageUp') (e.preventDefault(), go(current() - 1));
+    if (e.key === 'Escape') document.getElementById('map')?.scrollIntoView({ behavior: 'smooth' });
+  });
+</script>

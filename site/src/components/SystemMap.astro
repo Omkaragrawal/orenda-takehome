@@ -1,0 +1,207 @@
+---
+import { layers } from '../data/site';
+const first = layers[2].nodes[0]; // the ledger
+---
+
+<section class="section" id="map" data-section>
+  <div class="wrap">
+    <p class="eyebrow">04 · System map</p>
+    <h2 class="reveal">The whole system, one click from any part of it.</h2>
+    <p class="lede reveal">
+      The high-level design in five layers. Money and requests that a user waits for stay in the top three; everything
+      slow or external goes through the outbox and Kafka. Pick a box to see what it does and open its document.
+    </p>
+
+    <div class="map">
+      <div class="layers">
+        {layers.map((l, li) => (
+          <div class="layer reveal" data-layer={l.id}>
+            <div class="lhead">
+              <span class="mono">{String(li + 1).padStart(2, '0')}</span>
+              <strong>{l.title}</strong>
+              <em>{l.note}</em>
+            </div>
+            <div class="nodes">
+              {l.nodes.map((n) => (
+                <button class="node" data-id={n.id} data-layer={l.id} data-title={l.title} data-label={n.label} data-summary={n.summary} data-link={n.link} aria-pressed={n.id === first.id ? 'true' : 'false'}>
+                  {n.label}
+                </button>
+              ))}
+            </div>
+            {li < layers.length - 1 && <span class="pipe" aria-hidden="true"><i></i></span>}
+          </div>
+        ))}
+      </div>
+
+      <aside class="panel" aria-live="polite">
+        <p class="eyebrow" id="p-layer">{layers[2].title}</p>
+        <h3 class="serif" id="p-label">{first.label}</h3>
+        <p id="p-summary">{first.summary}</p>
+        <a class="btn primary" id="p-link" href={first.link}>Open the document →</a>
+        <a class="full" href="/docs/part-1/01-architecture/#10-high-level-design">See the full HLD diagram ↗</a>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<script>
+  const nodes = [...document.querySelectorAll<HTMLButtonElement>('.node')];
+  const $ = (id: string) => document.getElementById(id)!;
+  const select = (n: HTMLButtonElement) => {
+    nodes.forEach((x) => x.setAttribute('aria-pressed', String(x === n)));
+    $('p-layer').textContent = n.dataset.title ?? '';
+    $('p-label').textContent = n.dataset.label ?? '';
+    $('p-summary').textContent = n.dataset.summary ?? '';
+    ($('p-link') as HTMLAnchorElement).href = n.dataset.link ?? '#';
+    const panel = document.querySelector('.panel')!;
+    panel.classList.remove('pulse');
+    void (panel as HTMLElement).offsetWidth;
+    panel.classList.add('pulse');
+  };
+  nodes.forEach((n) => n.addEventListener('click', () => select(n)));
+  window.addEventListener('map:layer', (e) => {
+    const id = (e as CustomEvent).detail as string;
+    const n = nodes.find((x) => x.dataset.layer === id);
+    if (n) select(n);
+    const layer = document.querySelector(`.layer[data-layer="${id}"]`);
+    layer?.classList.remove('flash');
+    void (layer as HTMLElement | null)?.offsetWidth;
+    layer?.classList.add('flash');
+  });
+</script>
+
+<style>
+  .map {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  .layers {
+    display: grid;
+    gap: 22px;
+  }
+  .layer {
+    position: relative;
+    padding: 18px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .layer.flash {
+    animation: flash 1.4s ease;
+  }
+  @keyframes flash {
+    0%,
+    60% {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+    }
+  }
+  .lhead {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    font-size: 14px;
+  }
+  .lhead span {
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .lhead em {
+    color: var(--muted);
+    font-style: normal;
+  }
+  .nodes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .node {
+    padding: 12px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-3);
+    color: var(--fg);
+    font: 500 14.5px/1.2 'Inter Variable', sans-serif;
+    cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, background 0.2s;
+  }
+  .node:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+  }
+  .node[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .pipe {
+    position: absolute;
+    left: 50%;
+    bottom: -23px;
+    width: 2px;
+    height: 22px;
+    background: var(--line-2);
+    overflow: hidden;
+  }
+  .pipe i {
+    position: absolute;
+    left: 0;
+    width: 2px;
+    height: 8px;
+    background: var(--accent);
+    animation: drip 1.6s linear infinite;
+  }
+  @keyframes drip {
+    from {
+      top: -8px;
+    }
+    to {
+      top: 22px;
+    }
+  }
+  .panel {
+    position: sticky;
+    top: 96px;
+    padding: 32px;
+    border-radius: 24px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    background: linear-gradient(160deg, var(--accent-soft), var(--bg-2) 60%);
+    box-shadow: var(--shadow);
+  }
+  .panel.pulse {
+    animation: pop 0.45s ease;
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.98);
+      opacity: 0.6;
+    }
+  }
+  .panel h3 {
+    font-size: 40px;
+    line-height: 1.05;
+    margin: 10px 0 14px;
+  }
+  .panel p {
+    color: var(--muted);
+    margin: 0 0 24px;
+  }
+  .full {
+    display: block;
+    margin-top: 16px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  @media (max-width: 960px) {
+    .map {
+      grid-template-columns: 1fr;
+    }
+    .panel {
+      position: static;
+    }
+  }
+</style>

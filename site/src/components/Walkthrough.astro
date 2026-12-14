@@ -1,0 +1,342 @@
+---
+import { steps } from '../data/site';
+const inr = (n: number) => '₹' + Math.abs(n).toLocaleString('en-IN');
+const s0 = steps[0];
+---
+
+<section class="section" id="l1001" data-section>
+  <div class="wrap">
+    <p class="eyebrow">05 · Follow one loan</p>
+    <h2 class="reveal">L-1001, from disbursal to a clawback across a year end.</h2>
+    <p class="lede reveal">
+      A ₹5,00,000 personal loan from Lender A, sold by Ravi, a sub-agent of Acme Associates. Scroll, or use
+      <kbd>←</kbd> <kbd>→</kbd>, and watch who owes whom. Every number is a balanced journal entry in the ledger.
+    </p>
+
+    <div class="walk">
+      <ol class="steps">
+        {steps.map((s, i) => (
+          <li class="step" data-step={i} id={`step-${i}`}>
+            <span class="date mono">{s.date}</span>
+            <h3 class="serif">{s.title}</h3>
+            <p>{s.body}</p>
+            <a href={s.link}>See it in the docs →</a>
+          </li>
+        ))}
+      </ol>
+
+      <div class="pin">
+        <div class="board" aria-live="polite">
+          <div class="track" role="tablist" aria-label="Steps">
+            {steps.map((s, i) => (
+              <button role="tab" data-go={i} aria-selected={i === 0 ? 'true' : 'false'} title={`${s.date}: ${s.title}`}><span>{s.date}</span></button>
+            ))}
+          </div>
+
+          <div class="parties">
+            <div class="party">
+              <p class="who">Ravi <span>sub-agent · 1.6%</span></p>
+              <dl>
+                <dt>Orenda owes him</dt><dd data-k="ravi.owed">{inr(s0.ravi.owed)}</dd>
+                <dt>He owes Orenda</dt><dd data-k="ravi.owes" class="neg">{inr(s0.ravi.owes)}</dd>
+                <dt>Cash received</dt><dd data-k="ravi.cash">{inr(s0.ravi.cash)}</dd>
+                <dt>TDS deducted</dt><dd data-k="ravi.tds">{inr(s0.ravi.tds)}</dd>
+              </dl>
+            </div>
+            <div class="party">
+              <p class="who">Acme Associates <span>organisation · 0.4% · GST-registered</span></p>
+              <dl>
+                <dt>Orenda owes it</dt><dd data-k="acme.owed">{inr(s0.acme.owed)}</dd>
+                <dt>It owes Orenda</dt><dd data-k="acme.owes" class="neg">{inr(s0.acme.owes)}</dd>
+                <dt>Cash received</dt><dd data-k="acme.cash">{inr(s0.acme.cash)}</dd>
+                <dt>TDS deducted</dt><dd data-k="acme.tds">{inr(s0.acme.tds)}</dd>
+              </dl>
+            </div>
+            <div class="party">
+              <p class="who">Lender A <span>pays Orenda 2.5% + GST</span></p>
+              <dl>
+                <dt id="lr-label">Owes Orenda</dt><dd data-k="lender.receivable">{inr(s0.lender.receivable)}</dd>
+                <dt>Its TDS on our fee</dt><dd data-k="lender.tdsHeld">{inr(s0.lender.tdsHeld)}</dd>
+              </dl>
+            </div>
+          </div>
+
+          <p class="check mono" id="check">Check: cash ₹9,656 + TDS ₹344 = ₹10,000, Ravi’s true earnings.</p>
+
+          <div class="nav">
+            <button class="btn" id="prev" aria-label="Previous step">← Back</button>
+            <span class="mono" id="count">1 / {steps.length}</span>
+            <button class="btn primary" id="next" aria-label="Next step">Next →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { steps } from '../data/site';
+  const N = steps.length;
+  let cur = 0;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const inr = (n: number) => '₹' + Math.round(Math.abs(n)).toLocaleString('en-IN');
+  const get = (s: (typeof steps)[number], k: string) => k.split('.').reduce((o: any, p) => o[p], s) as number;
+  const cells = [...document.querySelectorAll<HTMLElement>('[data-k]')];
+  const values = new Map(cells.map((c) => [c, 0]));
+
+  const animate = (el: HTMLElement, to: number) => {
+    const from = values.get(el) ?? 0;
+    values.set(el, to);
+    el.classList.toggle('zero', to === 0);
+    if (from !== to) {
+      el.classList.remove('changed');
+      void el.offsetWidth;
+      el.classList.add('changed');
+    }
+    if (reduced || from === to) return void (el.textContent = inr(to));
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - t0) / 600);
+      el.textContent = inr(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  const show = (i: number) => {
+    cur = Math.max(0, Math.min(N - 1, i));
+    const s = steps[cur];
+    cells.forEach((c) => animate(c, get(s, c.dataset.k!)));
+    document.getElementById('lr-label')!.textContent = s.lender.receivable < 0 ? 'Credit note open (Orenda owes it)' : 'Owes Orenda';
+    document.querySelectorAll('.track button').forEach((b, n) => {
+      b.setAttribute('aria-selected', String(n === cur));
+      b.classList.toggle('done', n < cur);
+    });
+    document.querySelectorAll('.step').forEach((el, n) => el.classList.toggle('active', n === cur));
+    document.getElementById('count')!.textContent = `${cur + 1} / ${N}`;
+    document.getElementById('check')!.classList.toggle('show', cur === N - 1);
+  };
+
+  const goto = (i: number) => {
+    const target = document.getElementById(`step-${Math.max(0, Math.min(N - 1, i))}`);
+    target?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    show(i);
+  };
+
+  // The step closest to the middle of the screen is the current one.
+  const io = new IntersectionObserver(
+    (entries) => entries.forEach((e) => e.isIntersecting && show(Number((e.target as HTMLElement).dataset.step))),
+    { rootMargin: '-45% 0px -45% 0px' },
+  );
+  document.querySelectorAll('.step').forEach((el) => io.observe(el));
+  document.querySelectorAll<HTMLButtonElement>('.track button').forEach((b) => b.addEventListener('click', () => goto(Number(b.dataset.go))));
+  document.getElementById('prev')!.addEventListener('click', () => goto(cur - 1));
+  document.getElementById('next')!.addEventListener('click', () => goto(cur + 1));
+
+  // ← → step through the loan while this section is on screen.
+  const section = document.getElementById('l1001')!;
+  let inView = false;
+  new IntersectionObserver(([e]) => (inView = e.isIntersecting), { threshold: 0.25 }).observe(section);
+  window.addEventListener('keydown', (e) => {
+    if (!inView || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowRight') (e.preventDefault(), goto(cur + 1));
+    if (e.key === 'ArrowLeft') (e.preventDefault(), goto(cur - 1));
+  });
+  show(0);
+</script>
+
+<style>
+  .walk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 48px;
+  }
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 18vh 0 30vh;
+  }
+  .step {
+    min-height: 62vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    opacity: 0.28;
+    transition: opacity 0.4s;
+  }
+  .step.active {
+    opacity: 1;
+  }
+  .date {
+    color: var(--accent);
+    font-size: 13px;
+    letter-spacing: 0.1em;
+  }
+  .step h3 {
+    font-size: clamp(34px, 3.6vw, 52px);
+    line-height: 1.02;
+    margin: 10px 0 14px;
+  }
+  .step p {
+    color: var(--muted);
+    font-size: 18px;
+    margin: 0 0 16px;
+  }
+  .step a {
+    color: var(--accent);
+    font-size: 14px;
+  }
+  .pin {
+    position: relative;
+  }
+  .board {
+    position: sticky;
+    top: 96px;
+    padding: 24px;
+    border-radius: 24px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    box-shadow: var(--shadow);
+  }
+  .track {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+    margin-bottom: 20px;
+  }
+  .track button {
+    position: relative;
+    padding: 18px 0 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: 500 11px/1 'JetBrains Mono Variable', monospace;
+    cursor: pointer;
+  }
+  .track button::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--line-2);
+    transition: background 0.3s;
+  }
+  .track button.done::before,
+  .track button[aria-selected='true']::before {
+    background: var(--accent);
+  }
+  .track button[aria-selected='true'] {
+    color: var(--fg);
+  }
+  .parties {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .party {
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+  }
+  .party:last-child {
+    grid-column: span 2;
+  }
+  .party:last-child dl {
+    grid-template-columns: auto 1fr auto 1fr;
+  }
+  .who {
+    margin: 0 0 10px;
+    font-weight: 600;
+  }
+  .who span {
+    display: block;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 12.5px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    margin: 0;
+    font-size: 14px;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    text-align: right;
+    font: 600 16px/1.2 'JetBrains Mono Variable', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  dd.neg:not(.zero) {
+    color: var(--bad);
+  }
+  dd.zero {
+    color: color-mix(in srgb, var(--muted) 70%, transparent);
+  }
+  dd.changed {
+    animation: glow 0.9s ease;
+  }
+  @keyframes glow {
+    0% {
+      color: var(--accent);
+      text-shadow: 0 0 18px var(--accent);
+    }
+  }
+  .check {
+    margin: 16px 0 0;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--good) 14%, transparent);
+    color: var(--good);
+    font-size: 13px;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .check.show {
+    opacity: 1;
+    transform: none;
+  }
+  .nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 18px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  @media (max-width: 960px) {
+    .walk {
+      grid-template-columns: 1fr;
+    }
+    .pin {
+      order: -1;
+    }
+    .board {
+      top: 72px;
+      z-index: 2;
+    }
+    .steps {
+      padding: 4vh 0 10vh;
+    }
+    .step {
+      min-height: 50vh;
+    }
+    .parties {
+      grid-template-columns: 1fr;
+    }
+    .party:last-child {
+      grid-column: auto;
+    }
+    .party:last-child dl {
+      grid-template-columns: 1fr auto;
+    }
+  }
+</style>

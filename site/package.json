@@ -1,0 +1,24 @@
+{
+  "name": "orenda-takehome-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/copy-assets.mjs",
+    "dev": "astro dev",
+    "prebuild": "node scripts/copy-assets.mjs",
+    "build": "astro build && pagefind --site dist",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "astro": "^7.5.1",
+    "mermaid": "^12.4.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "pagefind": "^1.6.0"
+  }
+}

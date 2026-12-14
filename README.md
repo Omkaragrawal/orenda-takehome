@@ -1,5 +1,8 @@
 # Orenda take-home: a loan marketplace for DSAs, with a commission ledger
 
+**[View the interactive overview →](https://orenda-takehome.omkaragrawal.dev)**: the system map, one loan traced
+end to end, every document and the deck, in one place.
+
 **Today:** about 3,000 agents (DSAs) send borrowers' applications to 25 lenders by email and WhatsApp, and chase
 status by phone. Commission payouts take months, and nobody can reconcile them.
 
@@ -92,7 +95,8 @@ Owners, a Gantt chart, what's left out and the risks: [07-build-plan](docs/part-
 | Part 2: AI review on every PR | [docs/part-2/ai-review-setup.md](docs/part-2/ai-review-setup.md); the config itself in [part-2-config/](part-2-config/) |
 | Assumptions | [docs/assumptions.md](docs/assumptions.md) |
 | Where and how AI was used | [docs/ai-usage.md](docs/ai-usage.md) |
+| The interactive overview site (source) | [site/](site/) |
 
 All names of lenders, agencies and agents in this repo are fictional.
 
-*Prepared for Orenda Finserv's Lead Software Engineer take-home. Confidential: shared only with the hiring panel.*
+*Prepared for Orenda Finserv's hiring panel.*

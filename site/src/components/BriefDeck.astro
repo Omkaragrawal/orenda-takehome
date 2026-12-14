@@ -1,0 +1,88 @@
+---
+import { brief, REPO } from '../data/site';
+---
+
+<section class="section" id="brief" data-section>
+  <div class="wrap">
+    <p class="eyebrow">06 · Against the brief</p>
+    <h2 class="reveal">Every item of the brief, and where it's answered.</h2>
+    <ol class="brief reveal">
+      {brief.map(([label, url]) => (
+        <li><a href={url}><span>{label}</span><span class="arrow" aria-hidden="true">→</span></a></li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<section class="section" id="deck" data-section>
+  <div class="wrap">
+    <p class="eyebrow">07 · The deck</p>
+    <h2 class="reveal">The 25-minute walkthrough, as slides.</h2>
+    <p class="lede reveal">The same story as a deck, with speaker notes in the PowerPoint file.</p>
+    <div class="downloads reveal">
+      <a class="btn primary" href="/generated/slides.pdf" target="_blank" rel="noopener">Open the PDF ↗</a>
+      <a class="btn" href="/generated/slides.pdf" download="orenda-takehome-slides.pdf">Download PDF</a>
+      <a class="btn" href="/generated/slides.pptx" download="orenda-takehome-slides.pptx">Download PPTX</a>
+      <a class="btn" href={`${REPO}/blob/main/deck/slides.md`} target="_blank" rel="noopener">Slide source (Marp) ↗</a>
+    </div>
+    <div class="frame reveal">
+      <iframe src="/generated/slides.pdf#view=FitH" title="Slides (PDF)" loading="lazy"></iframe>
+    </div>
+  </div>
+</section>
+
+<style>
+  .brief {
+    list-style: none;
+    padding: 0;
+    margin: 32px 0 0;
+    columns: 2;
+    column-gap: 24px;
+  }
+  .brief li {
+    break-inside: avoid;
+  }
+  .brief a {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--line);
+    text-decoration: none;
+    transition: padding 0.2s, color 0.2s;
+  }
+  .brief a:hover {
+    padding-left: 12px;
+    color: var(--accent);
+  }
+  .arrow {
+    color: var(--accent);
+  }
+  .downloads {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+  }
+  .frame {
+    border-radius: 22px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    aspect-ratio: 16 / 10;
+    background: var(--bg-2);
+  }
+  iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  @media (max-width: 860px) {
+    .brief {
+      columns: 1;
+    }
+    .frame {
+      display: none;
+    }
+  }
+</style>

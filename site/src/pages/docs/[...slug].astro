@@ -1,0 +1,278 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { docOrder, REPO } from '../../data/site';
+
+export async function getStaticPaths() {
+  const docs = await getCollection('docs');
+  return docs.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { Content, headings } = await render(entry);
+const all = await getCollection('docs');
+const titleOf = (id: string) => all.find((d) => d.id === id)?.body?.match(/^#\s+(.+)$/m)?.[1] ?? id;
+const title = titleOf(entry.id);
+const i = docOrder.indexOf(entry.id);
+const prev = i > 0 ? docOrder[i - 1] : null;
+const next = i >= 0 && i < docOrder.length - 1 ? docOrder[i + 1] : null;
+const toc = headings.filter((h) => h.depth === 2);
+const source = `${REPO}/blob/main/docs/${entry.id}.md`;
+---
+
+<Base title={`${title} · Orenda take-home`}>
+  <div class="wrap doc-grid">
+    <aside class="side" aria-label="All documents">
+      <a class="back" href="/">← Overview</a>
+      <p class="eyebrow">Documents</p>
+      <ul>
+        {docOrder.map((id) => (
+          <li><a href={`/docs/${id}/`} aria-current={id === entry.id ? 'page' : undefined}>{titleOf(id)}</a></li>
+        ))}
+      </ul>
+    </aside>
+
+    <article class="prose" data-pagefind-body>
+      <Content />
+      <nav class="pager" aria-label="Previous and next document">
+        {prev ? <a href={`/docs/${prev}/`}><span>Previous</span>{titleOf(prev)}</a> : <span />}
+        {next ? <a class="next" href={`/docs/${next}/`}><span>Next</span>{titleOf(next)}</a> : <span />}
+      </nav>
+    </article>
+
+    <aside class="toc" aria-label="On this page">
+      {toc.length > 0 && (
+        <>
+          <p class="eyebrow">On this page</p>
+          <ul>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+        </>
+      )}
+      <a class="src" href={source} target="_blank" rel="noopener">View the markdown on GitHub ↗</a>
+    </aside>
+  </div>
+
+  <script>
+    // Mermaid diagrams render in the browser, only on pages that have them, in the current theme.
+    const blocks = [...document.querySelectorAll<HTMLElement>('pre[data-language="mermaid"], pre > code.language-mermaid')];
+    if (blocks.length) {
+      const sources = blocks.map((b) => (b.tagName === 'PRE' ? b : b.parentElement!));
+      const texts = sources.map((pre) => pre.textContent ?? '');
+      const holders = sources.map((pre) => {
+        const div = document.createElement('div');
+        div.className = 'mermaid-wrap';
+        pre.replaceWith(div);
+        return div;
+      });
+      const draw = async () => {
+        const { default: mermaid } = await import('mermaid');
+        const dark = document.documentElement.dataset.theme === 'dark';
+        mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict', fontFamily: 'Inter Variable, sans-serif' });
+        for (const [n, div] of holders.entries()) {
+          const { svg } = await mermaid.render(`m${n}-${Date.now()}`, texts[n]);
+          div.innerHTML = svg;
+        }
+      };
+      draw();
+      window.addEventListener('themechange', draw);
+    }
+  </script>
+
+  <style is:global>
+    .doc-grid {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr) 220px;
+      gap: 48px;
+      padding: 48px 0 96px;
+    }
+    .side,
+    .toc {
+      position: sticky;
+      top: 88px;
+      align-self: start;
+      max-height: calc(100vh - 110px);
+      overflow: auto;
+      font-size: 14px;
+    }
+    .side ul,
+    .toc ul {
+      list-style: none;
+      padding: 0;
+      margin: 12px 0 24px;
+    }
+    .side li a,
+    .toc li a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--muted);
+      text-decoration: none;
+      line-height: 1.35;
+    }
+    .side li a:hover,
+    .toc li a:hover {
+      color: var(--fg);
+      background: var(--bg-2);
+    }
+    .side a[aria-current='page'] {
+      color: var(--fg);
+      background: var(--accent-soft);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .back {
+      display: inline-block;
+      margin-bottom: 24px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .src {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13px;
+    }
+    .prose {
+      min-width: 0;
+    }
+    .prose h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(40px, 5vw, 64px);
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      margin: 0 0 24px;
+    }
+    .prose h2 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-weight: 400;
+      font-size: 36px;
+      line-height: 1.1;
+      margin: 64px 0 16px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+    .prose h3 {
+      font-size: 20px;
+      margin: 36px 0 10px;
+    }
+    .prose p,
+    .prose li {
+      color: color-mix(in srgb, var(--fg) 88%, var(--muted));
+    }
+    .prose a {
+      color: var(--accent);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+    .prose strong {
+      color: var(--fg);
+    }
+    .prose code {
+      font-size: 0.86em;
+      padding: 0.12em 0.38em;
+      border-radius: 6px;
+      background: var(--bg-3);
+      border: 1px solid var(--line);
+    }
+    .prose pre {
+      padding: 18px 20px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      overflow: auto;
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+    .prose pre code {
+      background: none;
+      border: 0;
+      padding: 0;
+    }
+    [data-theme='dark'] .prose pre.astro-code,
+    [data-theme='dark'] .prose pre.astro-code span {
+      color: var(--shiki-dark) !important;
+      background-color: var(--shiki-dark-bg) !important;
+    }
+    .prose table {
+      display: block;
+      overflow-x: auto;
+      border-collapse: collapse;
+      width: 100%;
+      margin: 20px 0;
+      font-size: 14.5px;
+    }
+    .prose th,
+    .prose td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .prose th {
+      font-weight: 600;
+      background: var(--bg-2);
+      border-bottom-color: var(--line-2);
+      white-space: nowrap;
+    }
+    .prose tr:hover td {
+      background: color-mix(in srgb, var(--bg-2) 60%, transparent);
+    }
+    .prose img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 14px;
+      background: #fff;
+      padding: 12px;
+    }
+    .mermaid-wrap {
+      margin: 24px 0;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--bg-2);
+      overflow-x: auto;
+      text-align: center;
+    }
+    .mermaid-wrap svg {
+      max-width: 100%;
+      height: auto;
+    }
+    .pager {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 80px;
+    }
+    .pager a {
+      padding: 18px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      text-decoration: none;
+      color: var(--fg);
+      font-weight: 500;
+    }
+    .pager a:hover {
+      border-color: var(--accent);
+    }
+    .pager a span {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+      margin-bottom: 4px;
+    }
+    .pager .next {
+      text-align: right;
+    }
+    @media (max-width: 1100px) {
+      .doc-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .side,
+      .toc {
+        position: static;
+        max-height: none;
+      }
+      .toc {
+        display: none;
+      }
+    }
+  </style>
+</Base>

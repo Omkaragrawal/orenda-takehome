@@ -1,0 +1,82 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { brief } from '../../data/site';
+
+const all = await getCollection('docs');
+const blurb = (url: string) => {
+  const id = url.replace(/^\/docs\//, '').replace(/\/$/, '');
+  const body = all.find((d) => d.id === id)?.body ?? '';
+  const para = body.split(/\n\s*\n/).find((p) => p.trim() && !p.startsWith('#') && !p.startsWith('|') && !p.startsWith('```'));
+  return (para ?? '').replace(/\*\*|`|\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').slice(0, 170);
+};
+---
+
+<Base title="All documents · Orenda take-home">
+  <section class="wrap docs-index">
+    <p class="eyebrow">Everything in the repo</p>
+    <h1 class="serif">The documents</h1>
+    <p class="lede">Each Part 1 item of the brief has its own document, followed by Part 2, the assumptions and how AI was used.</p>
+    <ol class="cards">
+      {brief.map(([label, url], n) => (
+        <li class="reveal in">
+          <a href={url}>
+            <span class="num mono">{String(n + 1).padStart(2, '0')}</span>
+            <strong>{label}</strong>
+            <span class="blurb">{blurb(url)}…</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  </section>
+  <style>
+    .docs-index {
+      padding: 72px 0 120px;
+    }
+    h1 {
+      font-size: clamp(48px, 7vw, 88px);
+      line-height: 1;
+      margin: 12px 0 16px;
+    }
+    .lede {
+      color: var(--muted);
+      font-size: 19px;
+      max-width: 60ch;
+      margin-bottom: 48px;
+    }
+    .cards {
+      list-style: none;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .cards a {
+      display: grid;
+      gap: 10px;
+      height: 100%;
+      padding: 24px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: var(--bg-2);
+      text-decoration: none;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .cards a:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .num {
+      color: var(--accent);
+      font-size: 13px;
+    }
+    strong {
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .blurb {
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+  </style>
+</Base>

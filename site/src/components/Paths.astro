@@ -1,0 +1,141 @@
+---
+import { paths } from '../data/site';
+const icons: Record<string, string> = {
+  money: '₹',
+  lenders: '⇄',
+  arch: '▤',
+  security: '◈',
+  plan: '◷',
+  ai: '✦',
+};
+---
+
+<section class="section" id="paths" data-section>
+  <div class="wrap">
+    <p class="eyebrow">03 · Choose a path</p>
+    <h2 class="reveal">Where do you want to go deeper?</h2>
+    <p class="lede reveal">Six ways in. Each tile opens the documents for that area, rendered straight from the repo.</p>
+    <div class="bento">
+      {paths.map((p, i) => (
+        <article class={`tile t${i} reveal`} style={`transition-delay:${i * 50}ms`}>
+          <span class="ico serif" aria-hidden="true">{icons[p.id]}</span>
+          <h3>{p.title}</h3>
+          <p>{p.hook}</p>
+          <ul>
+            {p.links.map(([label, url]) => (
+              <li><a href={url} {...(url.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {})}>{label} <span aria-hidden="true">→</span></a></li>
+            ))}
+          </ul>
+          <span class="glow" aria-hidden="true"></span>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    grid-auto-rows: minmax(220px, auto);
+    gap: 16px;
+  }
+  .tile {
+    position: relative;
+    overflow: hidden;
+    padding: 28px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.3s, transform 0.3s;
+  }
+  .tile:hover {
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    transform: translateY(-3px);
+  }
+  .t0 {
+    grid-column: span 3;
+    grid-row: span 2;
+    background: linear-gradient(150deg, var(--accent-soft), var(--bg-2) 55%);
+  }
+  .t1,
+  .t2 {
+    grid-column: span 3;
+  }
+  .t3,
+  .t4,
+  .t5 {
+    grid-column: span 2;
+  }
+  .ico {
+    font-size: 40px;
+    line-height: 1;
+    color: var(--accent);
+  }
+  .t0 .ico {
+    font-size: 96px;
+  }
+  h3 {
+    margin: 18px 0 6px;
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .t0 h3 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-weight: 400;
+    font-size: 48px;
+    line-height: 1.02;
+  }
+  .tile p {
+    color: var(--muted);
+    margin: 0 0 18px;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    margin: auto 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  ul a {
+    display: inline-block;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    font-size: 13.5px;
+    text-decoration: none;
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+  }
+  ul a:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .glow {
+    position: absolute;
+    width: 260px;
+    height: 260px;
+    right: -90px;
+    bottom: -120px;
+    border-radius: 50%;
+    background: radial-gradient(var(--accent-soft), transparent 70%);
+    pointer-events: none;
+    transition: transform 0.6s;
+  }
+  .tile:hover .glow {
+    transform: scale(1.4);
+  }
+  @media (max-width: 960px) {
+    .bento {
+      grid-template-columns: 1fr;
+    }
+    .tile {
+      grid-column: auto !important;
+      grid-row: auto !important;
+    }
+  }
+</style>

@@ -1,0 +1,201 @@
+---
+import { layers, REPO } from '../data/site';
+---
+
+<section class="hero" id="top" data-section>
+  <div class="wrap hero-grid">
+    <div class="copy">
+      <p class="eyebrow">Lead Software Engineer take-home · Orenda Finserv</p>
+      <h1 class="serif">A loan marketplace for <em>3,000 DSAs</em>, with a ledger that explains every rupee.</h1>
+      <p class="sub">
+        Agents apply to up to five lenders at once and track each one. Orenda is paid by the lender, pays its agents,
+        and can trace any payout back to the rule, the statement line and the webhook, months later.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="#map">Explore the system →</a>
+        <a class="btn" href="#l1001">Follow one loan</a>
+      </div>
+      <p class="meta">Omkar Agrawal · <a href={REPO} target="_blank" rel="noopener">github.com/Omkaragrawal/orenda-takehome</a></p>
+    </div>
+
+    <div class="stage">
+      <canvas id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="fallback" aria-hidden="true">
+        {layers.map(() => <span></span>)}
+      </div>
+      <ol class="legend" aria-label="System layers">
+        {layers.map((l, i) => (
+          <li><button data-layer={i}><span class="mono">{String(i + 1).padStart(2, '0')}</span>{l.title}</button></li>
+        ))}
+      </ol>
+      <p class="flow mono">₹ flows up: lender → ledger → agents</p>
+    </div>
+  </div>
+  <p class="keys mono"><kbd>↑</kbd> <kbd>↓</kbd> move between sections · <kbd>Esc</kbd> system map · <kbd>Ctrl K</kbd> search</p>
+</section>
+
+<script>
+  import { layers } from '../data/site';
+  const canvas = document.getElementById('hero-canvas') as HTMLCanvasElement;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('.legend button')];
+  const goTo = (i: number) => {
+    window.dispatchEvent(new CustomEvent('map:layer', { detail: layers[i].id }));
+    document.getElementById('map')?.scrollIntoView({ behavior: 'smooth' });
+  };
+  const mark = (i: number | null) => buttons.forEach((b, n) => b.classList.toggle('on', n === i));
+  buttons.forEach((b, i) => b.addEventListener('click', () => goTo(i)));
+
+  // Load Three.js only after the page has painted.
+  const start = async () => {
+    const { initHero } = await import('../scripts/hero3d');
+    const api = initHero(canvas, mark, goTo);
+    if (!api) return; // no WebGL: the CSS fallback stays
+    document.querySelector('.hero')?.classList.add('webgl');
+    buttons.forEach((b, i) => {
+      b.addEventListener('mouseenter', () => api.highlight(i));
+      b.addEventListener('mouseleave', () => api.highlight(null));
+    });
+    api.setTheme(document.documentElement.dataset.theme === 'dark');
+    window.addEventListener('themechange', (e) => api.setTheme((e as CustomEvent).detail === 'dark'));
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
+  else setTimeout(start, 300);
+</script>
+
+<style>
+  .hero {
+    position: relative;
+    min-height: calc(100vh - 64px);
+    display: grid;
+    align-content: center;
+    overflow: hidden;
+    background:
+      radial-gradient(60% 50% at 75% 40%, var(--accent-soft), transparent 70%),
+      radial-gradient(40% 40% at 10% 90%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%);
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 32px;
+    align-items: center;
+    padding: 48px 0 72px;
+  }
+  h1 {
+    font-size: clamp(44px, 6.2vw, 92px);
+    line-height: 0.98;
+    letter-spacing: -0.025em;
+    margin: 18px 0 24px;
+  }
+  h1 em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .sub {
+    font-size: 19px;
+    color: var(--muted);
+    max-width: 54ch;
+    margin: 0 0 32px;
+  }
+  .cta {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .meta {
+    margin-top: 28px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .meta a {
+    color: var(--fg);
+  }
+  .stage {
+    position: relative;
+    height: min(620px, 70vh);
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .fallback {
+    position: absolute;
+    inset: 12% 18% 18% 6%;
+    display: grid;
+    gap: 18px;
+    transform: perspective(900px) rotateX(58deg) rotateZ(-38deg);
+  }
+  .fallback span {
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: var(--accent-soft);
+    border-radius: 6px;
+  }
+  .webgl .fallback {
+    display: none;
+  }
+  .legend {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .legend button {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg-2) 80%, transparent);
+    color: var(--muted);
+    font: 500 13px/1 'Inter Variable', sans-serif;
+    cursor: pointer;
+    text-align: left;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .legend button span {
+    color: var(--accent);
+    font-size: 11px;
+  }
+  .legend button:hover,
+  .legend button.on {
+    color: var(--fg);
+    border-color: var(--accent);
+  }
+  .flow {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .keys {
+    position: absolute;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  @media (max-width: 960px) {
+    .hero-grid {
+      grid-template-columns: 1fr;
+    }
+    .stage {
+      height: 420px;
+    }
+    .keys {
+      display: none;
+    }
+  }
+</style>
