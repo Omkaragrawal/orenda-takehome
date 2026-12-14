@@ -217,10 +217,10 @@ its events.
 | Agent / sub-agent | Agent area of the web app | Own applications and timelines; own earnings if paid `separate`, or if the org turned visibility on | Own applications, documents |
 | Organisation admin | Agent area plus org settings | Everything in their organisation | Agents in their org, payout mode, sub-agent visibility |
 | Org-side manager | Agent area | The agents under them in their organisation | Applications of their team |
-| Ops | Ops console | Agents, applications, timelines; documents only while a task needs them | KYC decisions, manual lender status, status sheets, payee assignment for `TBC` |
+| Ops | Ops console | Agents, applications, timelines; documents only while a task needs them | KYC decisions, manual lender status, status sheets, payee assignment for `TBC`, moving an agent to a different RM |
 | Product | Product console | Lenders, products, journeys, rules | Create a rule (maker) or approve another person's rule (checker) |
 | Finance | Finance console | Lender receivables, payee balances, statements, exceptions | Upload statements, resolve exceptions, make or approve payout batches |
-| RM (a senior agent) | Agent area plus a team view | Applications and timelines of every agent under them, in any organisation, read-only; no borrower documents or earnings of others | Their own applications only |
+| RM (a senior agent) | Agent area plus a team view | Applications and timelines of every agent under them, in any organisation, read-only; no borrower documents or earnings of others | Their own applications; moving an agent below them to a different RM |
 | CXO | Dashboards | Everything, read-only, borrower data masked | Nothing |
 | Tech and admin | Admin tools | Config and logs, no borrower personal data by default | Config; break-glass access is time-limited, needs a reason and is logged |
 | Lender | No portal | — | Sends webhooks or receives API calls |

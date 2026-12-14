@@ -98,6 +98,7 @@ create policy cxo_read on application for select to role_cxo_readonly using (tru
 | Own applications | ✓ | ✓ | ✓ (team) | ✓ own; view (team) | view | — | — | view | — |
 | Borrower documents | own | org | team | own only | while a task needs them | — | — | — | break-glass |
 | Agent KYC decision | — | — | — | — | ✓ | — | — | — | — |
+| Move an agent to a different RM (saved as a new dated record) | — | — | — | agents below them | ✓ | — | — | — | — |
 | Manual lender status, status sheets | — | — | — | — | ✓ | — | — | — | — |
 | Lenders, products, journeys | — | — | — | — | view | ✓ | view | view | — |
 | Create rate rule (maker) | — | — | — | — | — | ✓ | — | — | — |
