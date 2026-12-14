@@ -92,6 +92,7 @@ Owners, a Gantt chart, what's left out and the risks: [07-build-plan](docs/part-
 | 6. Cost | [docs/part-1/06-cost.md](docs/part-1/06-cost.md) |
 | 7. Build plan | [docs/part-1/07-build-plan.md](docs/part-1/07-build-plan.md) |
 | 8. Security and compliance | [docs/part-1/08-security-compliance.md](docs/part-1/08-security-compliance.md) |
+| Observability and running it (my proposal) | [docs/part-1/09-observability.md](docs/part-1/09-observability.md) |
 | Part 2: AI review on every PR | [docs/part-2/ai-review-setup.md](docs/part-2/ai-review-setup.md); the config itself in [part-2-config/](part-2-config/) |
 | Assumptions | [docs/assumptions.md](docs/assumptions.md) |
 | Where and how AI was used | [docs/ai-usage.md](docs/ai-usage.md) |

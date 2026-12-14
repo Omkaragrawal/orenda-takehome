@@ -3,45 +3,99 @@
 
 export const REPO = 'https://github.com/Omkaragrawal/orenda-takehome';
 
-export const problem = {
-  today: [
-    ['3,000 agents', 'send applications to 25 lenders by email and WhatsApp'],
-    ['Status', 'is chased by phone'],
-    ['Payouts', 'take months'],
-    ['Nobody', 'can reconcile what a lender paid against what agents got'],
-  ],
-  after: [
-    ['Up to 5 lenders', 'per application, one timeline per lender'],
-    ['Every status change', 'reaches the agent; ops is alerted on missed TATs'],
-    ['Agents are paid', 'as soon as the lender pays for their loan'],
-    ['Every rupee', 'traced from the lender’s payment to the agent’s bank account'],
-  ],
-  scale: '20k applications and 4k disbursals a month today · 15k agents (×5) in 18 months',
-};
+export const brief1 = '3,000 agents send loans to 25 lenders by email and WhatsApp, and payouts run on spreadsheets. One platform: apply to up to five lenders, track each one, and explain every rupee of commission.';
 
-export const decisions = [
-  { title: 'Pay only after the lender pays', body: 'Matched loans are paid; only disputed ones wait. Orenda never advances money.', link: '/docs/assumptions/' },
-  { title: 'Commission on Net Disbursed', body: 'A rate per lender + product + journey, in percent. Agent rates are a default plus overrides. Slabs supported, off today.', link: '/docs/part-1/02-database/' },
-  { title: 'Money history is append-only', body: 'Every money event is a new row posting a balanced double-entry journal, in paise.', link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
-  { title: 'TDS on what is actually transferred', body: 'Clawbacks are netted first, within one financial year.', link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
-  { title: 'Each organisation chooses how it’s paid', body: 'Orenda pays only the org, or the org and each sub-agent.', link: '/docs/part-1/01-architecture/#15-who-uses-what' },
-  { title: 'Every difference goes to a person', body: 'Even 1 paisa. Differences of ₹1 or less are approved as one batch.', link: '/docs/part-1/03-key-flows/#34-a-lender-statement-that-doesnt-match-our-records' },
-  { title: 'One modular monolith on PostgreSQL', body: 'AdonisJS, with Kafka for anything slow or external. All data stays in India.', link: '/docs/part-1/01-architecture/#16-why-a-modular-monolith' },
+// What a lead here has to do, and where the evidence is.
+export const pillars = [
+  {
+    id: 'architect', title: 'Architect', line: 'A backend that is correct, lean and cheap to run.',
+    points: [
+      ['Money that can’t drift', 'Integer paise, exact-decimal percentages, an append-only double-entry ledger. Every payout traces back to its rule, statement line and webhook.', '/docs/part-1/02-database/#25-explaining-a-payout-months-later'],
+      ['Pay only after the lender pays', 'Orenda never advances money; matched loans are paid, disputed ones wait.', '/docs/assumptions/'],
+      ['One modular monolith', 'AdonisJS on PostgreSQL, with an outbox and Kafka for anything slow. Five people can run it.', '/docs/part-1/01-architecture/#16-why-a-modular-monolith'],
+      ['≈ ₹2.45 lakh a month', 'Kafka on EC2, ECS on EC2, no BI tool in release 1: each choice made for cost.', '/docs/part-1/06-cost/'],
+    ],
+  },
+  {
+    id: 'lead', title: 'Lead the team', line: 'Juniors move fast, and can’t break the things that matter.',
+    points: [
+      ['Clear ownership', 'Four engineers, each owning a slice end to end; the lead pairs on the ledger.', '/docs/part-1/07-build-plan/#71-who-owns-what'],
+      ['Guardrails, not gatekeeping', 'Database rules, Semgrep checks and tests block what a machine can prove.', '/docs/part-2/ai-review-setup/#2-configuration'],
+      ['Smart review on every PR', 'An AI reviewer that knows this system’s rules, blocking only where money or data is at risk.', '/docs/part-2/ai-review-setup/'],
+      ['A learning loop', 'Every missed bug becomes a MISTAKES.md entry, then a rule.', '/docs/part-2/ai-review-setup/#5-measuring-whether-it-works'],
+    ],
+  },
+  {
+    id: 'run', title: 'Run it', line: 'Problems show up before an agent or a lender notices.',
+    points: [
+      ['Ten alerts that matter', 'Outbox lag, dead letters, the daily trial balance, unknown bank outcomes, ageing exceptions…', '/docs/part-1/09-observability/#92-the-alerts-that-matter'],
+      ['Safe to retry', 'Idempotency keys on every money write; look up a bank transfer before any retry.', '/docs/part-1/08-security-compliance/#84-protecting-the-money'],
+      ['On-call with runbooks', 'Weekly rotation among the engineers; the lead is escalation for money and security.', '/docs/part-1/09-observability/#94-who-responds-and-how'],
+      ['Data stays in India', 'Mumbai, DR in Hyderabad, restore drilled every quarter.', '/docs/part-1/08-security-compliance/#81-dpdp-and-related-technology-obligations'],
+    ],
+  },
 ];
 
-export const paths = [
-  { id: 'money', title: 'Money and ledger', hook: 'Paise, double entry, clawbacks, TDS across a year end', links: [
-    ['Database and ledger', '/docs/part-1/02-database/'], ['Clawback flow', '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid'], ['Reconciliation', '/docs/part-1/03-key-flows/#34-a-lender-statement-that-doesnt-match-our-records']] },
-  { id: 'lenders', title: 'Lenders and tracking', hook: 'Webhooks twice and out of order, 25 lenders, TAT', links: [
-    ['Webhook flow', '/docs/part-1/03-key-flows/#31-a-webhook-arrives-twice-and-out-of-order'], ['Everyday path', '/docs/part-1/03-key-flows/#30-the-everyday-path-context-for-the-four-flows'], ['Slab repricing', '/docs/part-1/03-key-flows/#32-an-organisation-crosses-a-slab-late-in-the-month']] },
-  { id: 'arch', title: 'Architecture and cost', hook: 'Modular monolith, outbox + Kafka, ≈ ₹2.45 lakh a month', links: [
-    ['Architecture', '/docs/part-1/01-architecture/'], ['Tech stack', '/docs/part-1/05-tech-stack/'], ['Cost', '/docs/part-1/06-cost/'], ['What I evaluated', '/docs/part-1/04-decisions/']] },
-  { id: 'security', title: 'Security and DPDP', hook: 'Consent, row-level security, India-only data', links: [
-    ['Security and compliance', '/docs/part-1/08-security-compliance/'], ['Tenant isolation', '/docs/part-1/08-security-compliance/#82-keeping-each-organisations-data-separate']] },
-  { id: 'plan', title: 'Build plan', hook: 'Lead + 4 engineers, pilot at the end of April 2027', links: [
-    ['Build plan', '/docs/part-1/07-build-plan/'], ['Assumptions', '/docs/assumptions/']] },
-  { id: 'ai', title: 'AI review (Part 2)', hook: 'Every PR reviewed; blocks only where money or data is at risk', links: [
-    ['AI review setup', '/docs/part-2/ai-review-setup/'], ['Config on GitHub', `${REPO}/tree/main/part-2-config`], ['Where AI was used', '/docs/ai-usage/']] },
+// Leading the team.
+export const owners = [
+  ['Lead', 'Architecture, infrastructure, pairing on the ledger and payout core, security and DPDP, AI review, code reviews, the pilot'],
+  ['E1 · Node', 'Commission rules and approvals, payout events and ledger, clawback, TDS and GST, migrating open balances'],
+  ['E2 · Python + Node', 'Statement parser, three-way reconciliation, exceptions, the shadow cycle, finance reports'],
+  ['E3 · Node', 'Lender model, ops manual path, webhooks, status mapping, lender APIs, TAT, the bank file'],
+  ['E4 · TypeScript', 'Agent and organisation app, back-office consoles, dashboards'],
+];
+export const guards = [
+  ['The ledger is append-only', 'Database triggers reject UPDATE and DELETE; Semgrep blocks them in code and SQL.'],
+  ['Organisations stay apart', 'Row-level security is forced on every tenant table, and CI checks every table is classified.'],
+  ['No floats near money', 'Semgrep blocks float conversions and decimal literals in money code, in TypeScript and Python.'],
+  ['Migrations are safe', 'Squawk lints the SQL of every new migration, and the PR’s migrations must roll back.'],
+  ['No secrets or borrower data', 'gitleaks on every PR, and a preflight before any code reaches the AI reviewer.'],
+];
+export const reviewFlow = [
+  ['Machine checks', 'Lint, types, tests, Semgrep, migrations, RLS, secrets. Block on any path.'],
+  ['AI review', 'By tier. Blocks only sensitive paths, for listed rules, from main’s copy of the rules.'],
+  ['Code owner', 'The lead approves money, schema, tenancy and the rules themselves.'],
+  ['Merge', 'A wrong block is overridden for that commit only, with a logged reason.'],
+];
+export const milestones = [
+  ['Week 0', 'Bank, SMS and WhatsApp onboarding started before the team does'],
+  ['29 Jan', 'Applications off email and WhatsApp, for all 25 lenders'],
+  ['12 Mar', 'The whole money path end to end on test data'],
+  ['Mid-Mar', 'A shadow cycle checked line by line against today’s sheet'],
+  ['30 Apr', 'Pilot: 2–3 organisations on live payouts'],
+];
+
+// Cost and performance (06-cost.md, estimates ±30%, Dec 2026).
+export const cost = {
+  today: { infra: 1.45, vendors: 1.0, total: 2.45 },
+  scale: { infra: 3.8, vendors: 3.45, total: 7.25 },
+  choices: [
+    ['Kafka on EC2', '≈ $250 a month, against ≈ $680 for MSK Serverless'],
+    ['ECS on EC2', 'Cheaper than Fargate for services that are always on'],
+    ['One modular monolith', 'One deployable, one database, no service mesh to run'],
+    ['No BI tool in release 1', 'Dashboards in the app; Metabase later, for staff only'],
+    ['Read replica only at scale', 'Reports move to a replica before the primary is scaled up'],
+  ],
+  load: [
+    ['~10 requests/s', 'peak today; ~50/s at 15,000 agents'],
+    ['4,000 disbursals', 'a month today; 20,000 at 15,000 agents'],
+    ['~20 GB', 'database after a year; ~100 GB at scale'],
+  ],
+  levers: 'Messaging is the line that grows fastest: send only the statuses agents care about, and use in-app notifications first.',
+};
+
+// Running it (09-observability.md, a proposal).
+export const alerts = [
+  ['Outbox lag', 'oldest unsent row > 2 min'],
+  ['Dead-letter message', 'any message'],
+  ['Consumer lag', '> 5 min behind'],
+  ['Trial balance not zero', 'daily; pages the lead'],
+  ['Bank vs ledger', 'daily comparison differs'],
+  ['Unknown bank outcome', '> 1 hour; look up, never retry'],
+  ['Exceptions ageing', '> 3 business days'],
+  ['Webhook signatures', '> 5 failures in 10 min'],
+  ['Missed scheduler period', 'the catch-up fired'],
+  ['API errors or latency', '5xx > 1% or p95 > 1 s'],
 ];
 
 // The clickable system map: the HLD in five layers.
@@ -114,6 +168,7 @@ export const brief = [
   ['6. Cost', '/docs/part-1/06-cost/'],
   ['7. Build plan', '/docs/part-1/07-build-plan/'],
   ['8. Security and compliance', '/docs/part-1/08-security-compliance/'],
+  ['9. Observability and running it (my proposal)', '/docs/part-1/09-observability/'],
   ['Part 2. AI review on every pull request', '/docs/part-2/ai-review-setup/'],
   ['Assumptions', '/docs/assumptions/'],
   ['Where and how AI was used', '/docs/ai-usage/'],
@@ -121,6 +176,6 @@ export const brief = [
 
 export const docOrder = [
   'part-1/01-architecture', 'part-1/02-database', 'part-1/03-key-flows', 'part-1/04-decisions',
-  'part-1/05-tech-stack', 'part-1/06-cost', 'part-1/07-build-plan', 'part-1/08-security-compliance',
+  'part-1/05-tech-stack', 'part-1/06-cost', 'part-1/07-build-plan', 'part-1/08-security-compliance', 'part-1/09-observability',
   'part-2/ai-review-setup', 'assumptions', 'ai-usage',
 ];

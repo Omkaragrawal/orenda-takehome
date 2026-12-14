@@ -1,0 +1,208 @@
+---
+import { owners, guards, reviewFlow, milestones } from '../data/site';
+---
+
+<section class="section" id="team" data-section>
+  <div class="wrap">
+    <p class="eyebrow">04 · Leading the team</p>
+    <h2 class="reveal">Four engineers shipping safely, without anyone watching every line.</h2>
+    <p class="lede reveal">
+      Each engineer owns a slice end to end. The things that would hurt (money, tenancy, personal data) are protected
+      by checks a machine runs, so review time goes where judgement is needed.
+    </p>
+
+    <div class="grid">
+      <div class="card reveal">
+        <p class="tag mono">Who owns what</p>
+        <dl class="owners">
+          {owners.map(([who, what]) => (<><dt>{who}</dt><dd>{what}</dd></>))}
+        </dl>
+        <a class="more" href="/docs/part-1/07-build-plan/#71-who-owns-what">The build plan →</a>
+      </div>
+
+      <div class="card reveal">
+        <p class="tag mono">What a junior can’t break</p>
+        <ul class="guards">
+          {guards.map(([t, body]) => (<li><strong>{t}</strong><span>{body}</span></li>))}
+        </ul>
+        <a class="more" href="/docs/part-2/ai-review-setup/#2-configuration">The machine checks →</a>
+      </div>
+
+      <div class="card wide reveal">
+        <p class="tag mono">How every pull request is reviewed</p>
+        <ol class="flow">
+          {reviewFlow.map(([t, body], i) => (
+            <li><span class="step mono">{i + 1}</span><strong>{t}</strong><span>{body}</span></li>
+          ))}
+        </ol>
+        <p class="loop">
+          <strong>The loop:</strong> a bug the reviewer missed gets the <code>ai-missed</code> label, becomes a
+          <code>MISTAKES.md</code> entry, then a rule or a Semgrep check, so it can't get through twice.
+        </p>
+        <a class="more" href="/docs/part-2/ai-review-setup/">AI review on every pull request →</a>
+      </div>
+
+      <div class="card wide reveal">
+        <p class="tag mono">Four months, lead + 4 engineers</p>
+        <ol class="time">
+          {milestones.map(([when, what]) => (<li><span class="mono">{when}</span><p>{what}</p></li>))}
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .card {
+    padding: 28px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+  }
+  .wide {
+    grid-column: span 2;
+  }
+  .tag {
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 16px;
+  }
+  .owners {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 12px 18px;
+    margin: 0;
+  }
+  .owners dt {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .owners dd {
+    margin: 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .guards {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 12px;
+  }
+  .guards li {
+    display: grid;
+    gap: 2px;
+    padding-left: 14px;
+    border-left: 2px solid var(--accent);
+  }
+  .guards span,
+  .flow span:last-child,
+  .loop,
+  .time p {
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .flow {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    counter-reset: f;
+  }
+  .flow li {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    padding: 18px;
+    border-radius: 16px;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+  }
+  .flow li:not(:last-child)::after {
+    content: '→';
+    position: absolute;
+    right: -11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--accent);
+  }
+  .step {
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .loop {
+    margin: 18px 0 0;
+  }
+  .time {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    border-top: 2px solid var(--line-2);
+  }
+  .time li {
+    position: relative;
+    padding: 18px 12px 0 0;
+  }
+  .time li::before {
+    content: '';
+    position: absolute;
+    top: -7px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .time span {
+    font-size: 13px;
+    color: var(--accent);
+  }
+  .time p {
+    margin: 6px 0 0;
+  }
+  .more {
+    margin-top: auto;
+    padding-top: 18px;
+    color: var(--accent);
+    font-size: 14px;
+  }
+  @media (max-width: 960px) {
+    .grid,
+    .flow,
+    .time {
+      grid-template-columns: 1fr;
+    }
+    .wide {
+      grid-column: auto;
+    }
+    .flow li::after {
+      display: none;
+    }
+    .time {
+      border-top: 0;
+      border-left: 2px solid var(--line-2);
+      padding-left: 18px;
+      gap: 14px;
+    }
+    .time li {
+      padding: 0;
+    }
+    .time li::before {
+      left: -25px;
+      top: 4px;
+    }
+  }
+</style>

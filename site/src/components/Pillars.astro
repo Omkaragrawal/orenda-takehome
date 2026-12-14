@@ -1,0 +1,98 @@
+---
+import { pillars, brief1 } from '../data/site';
+---
+
+<section class="section" id="pillars" data-section>
+  <div class="wrap">
+    <p class="eyebrow">01 · The approach</p>
+    <h2 class="reveal">Designed, staffed and run as one plan.</h2>
+    <p class="lede reveal">{brief1} The architecture, the team that builds it and the way it is run, each with the evidence one click away.</p>
+    <div class="cols">
+      {pillars.map((p, i) => (
+        <article class={`pillar reveal p${i}`} style={`transition-delay:${i * 80}ms`}>
+          <span class="n serif">{String(i + 1).padStart(2, '0')}</span>
+          <h3 class="serif">{p.title}</h3>
+          <p class="line">{p.line}</p>
+          <ul>
+            {p.points.map(([t, body, link]) => (
+              <li>
+                <a href={link}>
+                  <strong>{t}</strong>
+                  <span>{body}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .cols {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .pillar {
+    position: relative;
+    padding: 30px 26px;
+    border-radius: 24px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    transition: border-color 0.3s, transform 0.3s;
+  }
+  .pillar:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    transform: translateY(-3px);
+  }
+  .p0 {
+    background: linear-gradient(160deg, var(--accent-soft), var(--bg-2) 55%);
+  }
+  .n {
+    font-size: 15px;
+    color: var(--accent);
+  }
+  h3 {
+    font-size: 46px;
+    line-height: 1;
+    margin: 8px 0 10px;
+  }
+  .line {
+    color: var(--muted);
+    margin: 0 0 18px;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+  li a {
+    display: grid;
+    gap: 4px;
+    padding: 14px 6px;
+    border-bottom: 1px solid var(--line);
+    text-decoration: none;
+    transition: padding 0.2s;
+  }
+  li a:hover {
+    padding-left: 12px;
+  }
+  li strong {
+    font-weight: 600;
+  }
+  li a:hover strong {
+    color: var(--accent);
+  }
+  li span {
+    color: var(--muted);
+    font-size: 15px;
+  }
+  @media (max-width: 960px) {
+    .cols {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

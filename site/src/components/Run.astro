@@ -1,0 +1,128 @@
+---
+import { alerts } from '../data/site';
+---
+
+<section class="section" id="run" data-section>
+  <div class="wrap">
+    <p class="eyebrow">06 · Running it</p>
+    <h2 class="reveal">Problems show up before an agent or a lender notices.</h2>
+    <p class="lede reveal">
+      Ten alerts, each with a runbook that says what broke and where to look first. Money alerts page the lead at
+      once. This part is my proposal, with thresholds to tune in the shadow cycle.
+    </p>
+
+    <ol class="alerts reveal">
+      {alerts.map(([t, when], i) => (
+        <li class={i >= 3 && i <= 5 ? 'money' : ''}>
+          <span class="mono n">{String(i + 1).padStart(2, '0')}</span>
+          <strong>{t}</strong>
+          <span class="when">{when}</span>
+        </li>
+      ))}
+    </ol>
+
+    <div class="grid">
+      <div class="card reveal">
+        <p class="tag mono">When something breaks</p>
+        <ol class="steps">
+          <li><strong>Make it safe.</strong> Pause payout batches for a money alert; nothing is retried blindly.</li>
+          <li><strong>Find it.</strong> One trace follows a loan from webhook to bank file by its IDs.</li>
+          <li><strong>Fix and replay.</strong> Dead-letter messages replay safely, because every consumer is idempotent.</li>
+          <li><strong>Learn.</strong> A blameless write-up; a code cause becomes a MISTAKES.md entry and a check.</li>
+        </ol>
+      </div>
+      <div class="card reveal">
+        <p class="tag mono">Who responds</p>
+        <p class="body">
+          On-call rotates weekly among the four engineers. The lead is the escalation for money and security, and for
+          anything not resolved in an hour. Every engineer practises a dead-letter replay and a bank-outcome lookup in
+          their first on-call week. The DR restore in Hyderabad is drilled before the pilot and every quarter.
+        </p>
+        <a class="more" href="/docs/part-1/09-observability/">Observability and running it →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .alerts {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 16px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+  .alerts li {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 18px;
+    min-height: 130px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .alerts li.money {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: linear-gradient(160deg, var(--accent-soft), var(--bg-2) 70%);
+  }
+  .n {
+    font-size: 12px;
+    color: var(--accent);
+  }
+  .when {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .card {
+    padding: 28px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+  }
+  .tag {
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 16px;
+  }
+  .steps {
+    margin: 0;
+    padding-left: 20px;
+    display: grid;
+    gap: 10px;
+    color: var(--muted);
+  }
+  .steps strong {
+    color: var(--fg);
+  }
+  .body {
+    color: var(--muted);
+    margin: 0;
+  }
+  .more {
+    margin-top: auto;
+    padding-top: 18px;
+    color: var(--accent);
+    font-size: 14px;
+  }
+  @media (max-width: 1100px) {
+    .alerts {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 960px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

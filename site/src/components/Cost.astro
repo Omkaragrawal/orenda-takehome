@@ -1,0 +1,167 @@
+---
+import { cost } from '../data/site';
+const max = cost.scale.total;
+---
+
+<section class="section" id="cost" data-section>
+  <div class="wrap">
+    <p class="eyebrow">05 · Cost and performance</p>
+    <h2 class="reveal">About ₹2.45 lakh a month to run, today.</h2>
+    <p class="lede reveal">
+      Estimates from AWS list prices for Mumbai (±30%, Dec 2026). The system is small for PostgreSQL; what matters is
+      month-end, when statements, reconciliation and payouts arrive together.
+    </p>
+
+    <div class="grid">
+      <div class="card reveal">
+        <p class="tag mono">Per month, in lakh ₹</p>
+        {[['Today · 3,000 agents', cost.today], ['At 15,000 agents', cost.scale]].map(([label, c]: any) => (
+          <div class="bar-row">
+            <div class="bar-label"><span>{label}</span><strong class="mono">₹{c.total} lakh</strong></div>
+            <div class="bar" role="img" aria-label={`Infrastructure ₹${c.infra} lakh, vendors ₹${c.vendors} lakh`}>
+              <span class="infra" style={`width:${(c.infra / max) * 100}%`}></span>
+              <span class="vendors" style={`width:${(c.vendors / max) * 100}%`}></span>
+            </div>
+          </div>
+        ))}
+        <p class="legend"><i class="infra"></i> Infrastructure <i class="vendors"></i> Vendors (WhatsApp, SMS, KYC, bank fees, AI review)</p>
+        <a class="more" href="/docs/part-1/06-cost/">The full cost model →</a>
+      </div>
+
+      <div class="card reveal">
+        <p class="tag mono">Choices made for cost</p>
+        <ul class="choices">
+          {cost.choices.map(([t, body]) => (<li><strong>{t}</strong><span>{body}</span></li>))}
+        </ul>
+        <a class="more" href="/docs/part-1/04-decisions/#platform">What I evaluated →</a>
+      </div>
+
+      <div class="card wide reveal">
+        <p class="tag mono">Load, and why it's comfortable</p>
+        <div class="load">
+          {cost.load.map(([big, rest]) => (<div><strong class="serif">{big}</strong><span>{rest}</span></div>))}
+        </div>
+        <p class="lever">{cost.levers}</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .card {
+    padding: 28px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+  }
+  .wide {
+    grid-column: span 2;
+  }
+  .tag {
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 18px;
+  }
+  .bar-row {
+    margin-bottom: 18px;
+  }
+  .bar-label {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--muted);
+  }
+  .bar-label strong {
+    color: var(--fg);
+  }
+  .bar {
+    display: flex;
+    height: 16px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bg-3);
+  }
+  .bar .infra,
+  .legend .infra {
+    background: var(--accent);
+  }
+  .bar .vendors,
+  .legend .vendors {
+    background: color-mix(in srgb, var(--accent) 40%, var(--bg-3));
+  }
+  .legend {
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .legend i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    margin-left: 8px;
+  }
+  .choices {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 12px;
+  }
+  .choices li {
+    display: grid;
+    gap: 2px;
+    padding-left: 14px;
+    border-left: 2px solid var(--accent);
+  }
+  .choices span,
+  .load span,
+  .lever {
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .load {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .load div {
+    display: grid;
+    gap: 4px;
+  }
+  .load strong {
+    font-size: 42px;
+    line-height: 1;
+    color: var(--fg);
+  }
+  .lever {
+    margin: 22px 0 0;
+  }
+  .more {
+    margin-top: auto;
+    padding-top: 18px;
+    color: var(--accent);
+    font-size: 14px;
+  }
+  @media (max-width: 960px) {
+    .grid,
+    .load {
+      grid-template-columns: 1fr;
+    }
+    .wide {
+      grid-column: auto;
+    }
+  }
+</style>

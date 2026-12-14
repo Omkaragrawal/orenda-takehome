@@ -36,6 +36,9 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
         <nav class="links" aria-label="Main">
           <a href="/#map">System map</a>
           <a href="/#l1001">Follow L-1001</a>
+          <a href="/#team">Team</a>
+          <a href="/#cost">Cost</a>
+          <a href="/#run">Running it</a>
           <a href="/docs/">Docs</a>
           <a href="/#deck">Deck</a>
         </nav>
@@ -194,6 +197,7 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
         margin-left: auto;
       }
       .links a {
+        white-space: nowrap;
         text-decoration: none;
         color: var(--muted);
         font-size: 14px;
@@ -274,7 +278,7 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
         --pagefind-ui-tag: var(--bg-3);
         --pagefind-ui-font: 'Inter Variable', sans-serif;
       }
-      @media (max-width: 860px) {
+      @media (max-width: 1100px) {
         .bar {
           flex-wrap: wrap;
           height: auto;
