@@ -1,0 +1,21 @@
+# No personal data in logs; logs go through the redacting logger. REVIEW.md B-08.
+rules:
+  - id: no-console
+    languages: [typescript]
+    severity: ERROR
+    message: Use the logger, which redacts personal data. console.* bypasses redaction.
+    pattern: console.$M(...)
+
+  - id: pii-in-log
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      This log call includes a personal field (PAN, Aadhaar, mobile, email, date of birth or bank account).
+      Log record IDs instead.
+    patterns:
+      - pattern-either:
+          - pattern: logger.$LVL(..., <... $OBJ.$F ...>, ...)
+          - pattern: $CTX.logger.$LVL(..., <... $OBJ.$F ...>, ...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i)^(pan|pan_?number|aadhaar\w*|mobile\w*|phone\w*|email|dob|date_?of_?birth|account_?number)$

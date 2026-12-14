@@ -18,7 +18,7 @@ The AI tools proposed options and found problems. The calls below are mine:
 - TDS on the transferred amount, with netting;
 - the payout mode each organisation chooses;
 - maker-checker within the product team;
-- append-only payout events plus a summary view;
+- append-only payout events plus a summary table;
 - Node.js as the backend language;
 - the stakeholder list.
 

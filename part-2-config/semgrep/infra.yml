@@ -1,0 +1,11 @@
+# Least-privilege IAM: no wildcard actions (08-security-compliance.md §8.5).
+rules:
+  - id: iam-wildcard-action
+    languages: [hcl]
+    severity: ERROR
+    message: IAM actions must be listed one by one. No "*" or "service:*".
+    patterns:
+      - pattern: actions = [..., $A, ...]
+      - metavariable-regex:
+          metavariable: $A
+          regex: ^"(\*|[a-z0-9-]+:\*)"$

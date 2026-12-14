@@ -1,0 +1,35 @@
+# Money is integer paise (bigint); rates are exact decimal percentages (numeric(6,4)). REVIEW.md B-01.
+rules:
+  - id: money-float-conversion
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Money must stay integer paise in bigint. Don't convert or round it as a float
+      (parseFloat, Number, toFixed, Math.round); use the shared money helpers, which round half-up once per row.
+    patterns:
+      - pattern-either:
+          - pattern: parseFloat($X)
+          - pattern: Number($X)
+          - pattern: Math.round(<... $X ...>)
+          - pattern: $X.toFixed(...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).*(paise|amount|commission|pct|percent|tds|gst|payout|net_?disbursed)
+
+  - id: money-float-literal
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      A decimal literal in money arithmetic produces a float. Read rates from the rule tables as exact
+      decimals and use the money helpers.
+    patterns:
+      - pattern-either:
+          - pattern: $X * $N
+          - pattern: $N * $X
+          - pattern: $X / $N
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^\d+\.\d+$
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).*(paise|amount|commission|pct|percent|tds|gst|payout|net_?disbursed)

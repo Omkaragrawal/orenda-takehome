@@ -53,8 +53,8 @@ L-1001: a personal loan from Lender A, sold by Ravi, a sub-agent of Acme Associa
 Orenda pays Ravi and Acme each their own share. Example rates: TDS 2%, GST 18%.
 
 | When | What happens | Money |
-|---|---|---|
-| 12 Jan | Disbursed: ₹5,00,000, **Net Disbursed ₹4,50,000**. A webhook arrives twice, then a late "approved" arrives; the duplicate and the late one are ignored ([flow 3.1](docs/part-1/03-key-flows.md#31-a-webhook-arrives-twice-and-out-of-order)) | Expected: Orenda ₹11,250 (250 bps), Ravi ₹7,200 (160 bps), Acme ₹1,800 (40 bps) |
+| --- | --- | --- |
+| 12 Jan | Disbursed: ₹5,00,000, **Net Disbursed ₹4,50,000**. A webhook arrives twice, then a late "approved" arrives; the duplicate and the late one are ignored ([flow 3.1](docs/part-1/03-key-flows.md#31-a-webhook-arrives-twice-and-out-of-order)) | Expected: Orenda ₹11,250 (2.5%), Ravi ₹7,200 (1.6%), Acme ₹1,800 (0.4%) |
 | 31 Jan | Orenda invoices Lender A | ₹11,250 + ₹2,025 GST |
 | 10 Feb | Lender A's statement matches on ARN, and the bank receipt matches. Another loan, L-1002, is short ₹1,125, so only that loan is held ([flow 3.4](docs/part-1/03-key-flows.md#34-a-lender-statement-that-doesnt-match-our-records)) | L-1001 released |
 | 12 Feb | Payout batch, approved by a second person | Ravi ₹7,200 − ₹144 TDS = **₹7,056**; Acme ₹1,800 + ₹324 GST − ₹36 TDS = **₹2,088** |
@@ -80,7 +80,7 @@ Owners, a Gantt chart, what's left out and the risks: [07-build-plan](docs/part-
 ## How to read this repo
 
 | Brief item | File |
-|---|---|
+| --- | --- |
 | 1. Architecture, sync vs async, outside systems | [docs/part-1/01-architecture.md](docs/part-1/01-architecture.md) |
 | 2. Database design, explaining a payout later | [docs/part-1/02-database.md](docs/part-1/02-database.md) |
 | 3. Key flows (webhook, slab, clawback, statement mismatch) | [docs/part-1/03-key-flows.md](docs/part-1/03-key-flows.md) |
@@ -89,7 +89,7 @@ Owners, a Gantt chart, what's left out and the risks: [07-build-plan](docs/part-
 | 6. Cost | [docs/part-1/06-cost.md](docs/part-1/06-cost.md) |
 | 7. Build plan | [docs/part-1/07-build-plan.md](docs/part-1/07-build-plan.md) |
 | 8. Security and compliance | [docs/part-1/08-security-compliance.md](docs/part-1/08-security-compliance.md) |
-| Part 2: AI review on every PR | [docs/part-2/ai-review-setup.md](docs/part-2/ai-review-setup.md) |
+| Part 2: AI review on every PR | [docs/part-2/ai-review-setup.md](docs/part-2/ai-review-setup.md); the config itself in [part-2-config/](part-2-config/) |
 | Assumptions | [docs/assumptions.md](docs/assumptions.md) |
 | Where and how AI was used | [docs/ai-usage.md](docs/ai-usage.md) |
 

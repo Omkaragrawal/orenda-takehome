@@ -14,7 +14,7 @@ It runs end to end by mid-March and runs in shadow for one statement cycle befor
   (legal, testing, IP allow-listing) often takes 6–8 weeks, so it isn't on the critical path. The file and the API
   use the same `payout_batch` and `payout_attempt` model, so switching later changes no money logic.
 - **Back-office screens aren't hand-built.** The ops, product and finance consoles use an admin UI framework over the
-  same API, and CXO dashboards are Metabase on the reporting replica. Bespoke web work is only the agent and
+  same API. Dashboards are built in the app on reporting views; a BI tool (Metabase) is recommended later. Bespoke web work is only the agent and
   organisation app.
 - **The lead writes money code.** The lead pairs on the ledger and payout core, so the riskiest code has two
   people on it.
@@ -27,7 +27,7 @@ It runs end to end by mid-March and runs in shadow for one statement cycle befor
 | E1 (Node) | Commission rules and approvals, payout events and ledger, clawback, TDS and GST, migrating open balances |
 | E2 (Python + Node) | Statement parser, three-way reconciliation with cash allocation, exceptions, the shadow cycle, finance reports |
 | E3 (Node) | Lender model, ops manual path, webhook intake, status mapping, lender API adapters, TAT and document requests, **the bank file and UTR import** |
-| E4 (TypeScript, web) | Agent and organisation app: onboarding and KYC, applications, documents and consent, timelines, notifications, agent earnings. Back-office consoles on the admin framework. Metabase dashboards |
+| E4 (TypeScript, web) | Agent and organisation app: onboarding and KYC, applications, documents and consent, timelines, notifications, agent earnings. Back-office consoles on the admin framework. Dashboards |
 
 ## 7.2 Phases
 
@@ -38,7 +38,7 @@ It runs end to end by mid-March and runs in shadow for one statement cycle befor
 | **M1 (Jan)** | Applications off email and WhatsApp | Login and roles, organisations and agents, KYC review by ops, lenders, products and journeys, applications with documents and customer consent, **ops manual submission and status entry for all 25 lenders**, a timeline per lender |
 | **M2 (Feb)** | Tracking live; money slice built | Webhook intake and status mapping, the first 2–3 API lenders, agent notifications, TAT alerts, document requests. Rate rules with maker-checker, payout events and ledger, Excel statement parser, three-way recon with cash allocation, payout batches as a signed bank file with UTR import, clawback, TDS, GST documents and both payee modes. **Gate on 12 Mar: the full money path runs end to end on test data, including a bank file test.** |
 | **M3 (Mar)** | Money proven in shadow | **Shadow cycle from mid-March:** the pilot lenders' February statements are reconciled and payouts are computed, but not sent. The results are compared line by line with the CA's current sheet. Also: back-office consoles, agent earnings views, 3 more API lenders. |
-| **M4 (Apr)** | Pilot ready | Migration of existing agents, organisations and open balances (dry run, then a reconciled cut-over). PDF templates for the top lenders. Security review and pen test, a DR restore drill in ap-south-2, a month-end load test, Metabase dashboards. The last week of April is buffer. **Pilot: 2–3 organisations on live payouts at the end of April.** |
+| **M4 (Apr)** | Pilot ready | Migration of existing agents, organisations and open balances (dry run, then a reconciled cut-over). PDF templates for the top lenders. Security review and pen test, a DR restore drill in ap-south-2, a month-end load test, dashboards. The last week of April is buffer. **Pilot: 2–3 organisations on live payouts at the end of April.** |
 
 **Pilot exit criteria:**
 - the shadow cycle matches the CA's sheet to the paisa, or every difference is explained;
@@ -91,7 +91,7 @@ gantt
     Applications, documents, consent     :e42, 2027-01-18, 3w
     Timelines and notifications          :e43, 2027-02-08, 2w
     Back-office consoles, admin framework :e44, 2027-02-22, 3w
-    Agent earnings, Metabase dashboards  :e45, 2027-03-15, 3w
+    Agent earnings, dashboards           :e45, 2027-03-15, 3w
     Pilot feedback and polish            :e46, 2027-04-05, 3w
 ```
 
@@ -101,7 +101,7 @@ gantt
 |---|---|
 | All 25 lenders on API | 5–6 on API; the rest through the ops manual path, which works for everyone from M1 |
 | Bank payout API | Signed bank file with UTR import; the API switches in later on the same data model |
-| Hand-built back-office screens and CXO dashboards | Admin UI framework for ops, product and finance; Metabase for dashboards |
+| Hand-built back-office screens; a BI tool for dashboards | Admin UI framework for ops, product and finance; dashboards built in the app. Metabase, for staff only, is recommended later |
 | Automatic parsing of every statement format | Excel for all lenders, PDF templates for the top lenders; ops keys in the rest with an upload template |
 | Reading lender status emails automatically | Ops records them in the console |
 | Slabs switched on | Supported in the rule model, and switched on per rule when a contract needs it |
@@ -123,5 +123,6 @@ gantt
 | Tax rules turn out different from the assumptions | Rates and the TDS trigger are configurable; CA sign-off in M3 (A-10, A-11, A-17) | E1 |
 | One engineer becomes a bottleneck on money code | The lead pairs on the ledger; bank work moved to E3; no money change merges without a second reviewer | Lead |
 | Self-run Kafka needs upkeep (upgrades, disks, a lost broker) | 3 brokers across 3 availability zones, replication factor 3; alarms on under-replicated partitions and disk; a runbook. The outbox is the record, so a lost cluster is rebuilt by replay. Provisioned MSK runs the same Kafka API if upkeep grows | Lead |
+| An agent fakes customer consent with a second SIM | R1 keeps today's controls: one mobile on many customers is flagged, and ops calls back a sample every week. Considered for later: a device and IP match with the agent's session, lender feedback, a mobile-to-name check | Ops, lead |
 | AI-written code with subtle bugs | AI review plus deterministic gates on every PR ([Part 2](../part-2/ai-review-setup.md)); AI speeds up typing, not bank testing or CA sign-off, so the plan doesn't count on it for those | Lead |
 | DPDP full obligations from 13 May 2027, two weeks after the pilot | Consent, purge and breach handling built in from M1 (A-30) | Lead |

@@ -1,0 +1,128 @@
+# Deterministic gates. Every job here is a required status check on main.
+# These block on facts a machine can check; the AI review (ai-review.yml) covers judgement.
+
+name: CI gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+  DB_URL: postgres://app:app@localhost:5432/app_test
+
+jobs:
+  node:
+    name: Lint, types, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:17
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm audit --omit=dev --audit-level=high
+      # Includes the tenant-isolation suite: cross-tenant reads must fail, a pooled
+      # connection without context must see nothing, exports contain one tenant only.
+      - run: node ace test
+        env: { DATABASE_URL: '${{ env.DB_URL }}', NODE_ENV: test }
+      - name: AI review gate unit tests
+        run: node --test .github/scripts/
+
+  python:
+    name: Parser and document worker tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: '3.13' }
+      - run: |
+          for svc in services/parser services/document_worker; do
+            pip install -r "$svc/requirements.txt"
+            (cd "$svc" && python -m pytest -q)
+          done
+
+  semgrep:
+    name: Semgrep (money, personal data, ledger SQL, tenancy, IAM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: semgrep/semgrep:1.189.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # The rules live in semgrep/, not a dot-folder: `semgrep --test` skips hidden folders.
+      - name: Rules pass their own tests
+        run: semgrep --test semgrep
+      - name: Scan
+        run: semgrep scan --config semgrep --exclude semgrep --error --metrics=off
+
+  migrations:
+    name: Migration safety and RLS
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:17
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:app@localhost:5432/app_test
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - name: Bring the database to the base branch's schema
+        run: |
+          git worktree add ../base "$BASE_SHA"
+          (cd ../base && npm ci --ignore-scripts && node ace migration:run --force)
+      - name: Print the SQL of this PR's new migrations
+        run: |
+          npm ci --ignore-scripts
+          node ace migration:run --dry-run --force > pending.sql
+          cat pending.sql
+      - name: Lint that SQL (locks, unsafe changes)
+        run: npx -y squawk-cli@2.75.0 pending.sql
+      - name: Apply, then check every tenant table
+        run: |
+          node ace migration:run --force
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/check-rls.sql
+      - name: Migrations roll back cleanly
+        run: node ace migration:rollback --batch=0 --force
+
+  secrets:
+    name: Secrets scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      BASE: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: gitleaks on this PR's commits
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          ./gitleaks git --redact --log-opts="$BASE..HEAD" .

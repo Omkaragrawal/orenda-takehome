@@ -2,7 +2,8 @@
 
 One PostgreSQL database, owned by one modular AdonisJS application. Each module owns its tables (see
 [01-architecture.md](01-architecture.md)). All money is stored as integer **paise** (`bigint`) and all rates as
-**basis points** (`int`, 1 bp = 0.01%). Nothing in a money path is a float.
+**percentages** in an exact decimal (`numeric(6,4)`, so 2.5% is stored as `2.5000`). Nothing in a money path is a
+float. Every calculated amount (base × rate ÷ 100) is rounded half-up to the paisa, once per calculated row.
 
 **Terms:**
 - **Organisation:** an agency (the brief's "network"). It has its own record, with its PAN, GST and bank details.
@@ -65,11 +66,12 @@ erDiagram
     }
     organisation {
         uuid id PK
+        text kind "agency or individual"
         text name
         bytea pan_enc
         text gstin
         bool gst_registered
-        text payout_mode "org_only or separate"
+        text payout_mode "org_only or separate, null if individual"
         bool sub_agent_earnings_visible
         text status
     }
@@ -229,7 +231,7 @@ erDiagram
         uuid agent_rate_rule_id FK
         bigint from_paise
         bigint to_paise "null = no upper limit"
-        int rate_bps
+        decimal rate_pct "numeric(6,4), e.g. 2.5000"
     }
     agent_slab_state {
         uuid agent_rate_rule_id FK
@@ -318,7 +320,7 @@ erDiagram
 | `mobile` | encrypted number, `number_hmac` (UNIQUE: HMAC-SHA256 with a secret key held in AWS Secrets Manager, with a key version for rotation), `verified_at` | One row per phone number. Used by app users (agents, staff) and customers. Lets the system see at once when a customer's number is an agent's number. |
 | `app_user` | `mobile_id`, email, kind (agent or staff), `sso_subject` | Agents log in with OTP. Staff log in with SSO through Orenda's identity provider. |
 | `otp` | `mobile_id`, purpose (login, consent), `code_hash`, `expires_at`, attempts | Our own OTP: hashed, short expiry, limited attempts per mobile and per IP. |
-| `organisation` | `kind` (agency, individual), name, `pan_enc`, `gstin`, `gst_registered`, `payout_mode`, `sub_agent_earnings_visible`, status | An agency's own details. Can't go live without its admin agent and its KYC. An `individual` organisation is an independent agent's organisation of one: it has exactly that one agent, no PAN, GST or bank account of its own, and the agent is paid directly under their own PAN. |
+| `organisation` | `kind` (agency, individual), name, `pan_enc`, `gstin`, `gst_registered`, `payout_mode`, `sub_agent_earnings_visible`, status | An agency's own details. Can't go live without its admin agent and its KYC. An `individual` organisation is an independent agent's organisation of one: it has exactly that one agent, no PAN, GST, payout mode or bank account of its own, goes live on its agent's KYC, and the agent is paid directly under their own PAN (the payee is always that agent). |
 | `agent` | `user_id`, `pan_enc`, `gst_registered`, status | The agent's own details. Can't go `live` without approved KYC. |
 | `agent_organisation_role` | agent, organisation, role (admin, manager, sub_agent), `manager_agent_id`, active dates | Membership. Every organisation has an `admin` row from the start. History is kept by dates. |
 | `kyc_check` | organisation or agent, PAN check, Aadhaar-based check reference (masked), penny-drop result, reviewer, decided_at | Only results and references, never the full Aadhaar number. |
@@ -347,7 +349,7 @@ erDiagram
 ### Lenders and tracking
 | Table | Key fields | Notes |
 |---|---|---|
-| `lender`, `lender_product`, `lender_product_journey` | integration type (api, portal, email, sheet), TAT per stage, `lender_tds_rate_bps` (the TDS the lender deducts from what it pays us) | Managed by product. |
+| `lender`, `lender_product`, `lender_product_journey` | integration type (api, portal, email, sheet), TAT per stage, `lender_tds_rate_pct` (the TDS the lender deducts from what it pays us) | Managed by product. |
 | `application_lender` | see diagram | **One row per application per lender**: one application sent to 3 lenders is 1 application and 3 rows. Each row holds that lender's ARN, status, timeline and TAT clock. UNIQUE(application_id, lender_id); at most 5 per application (A-14). TAT pause: on the first open document request, save the remaining seconds; when the last one is fulfilled, `tat_due_at = now + remaining` in business hours. |
 | `lender_event_raw` | `lender_id`, `idempotency_key`, `source` (webhook, api_poll, ops, sheet), `payload`, `signature_ok`, `received_at`, `processed_at` | UNIQUE(lender_id, idempotency_key). Stored before anything else. Personal fields in the payload are encrypted with that customer's data key, and the raw payload is deleted after 90 days. The cleaned-up `status_event` history is what's kept. |
 | `lender_status_map` | lender status name → canonical status, versioned | |
@@ -422,10 +424,11 @@ Ledger account types: `lender_receivable`, `commission_revenue`, `commission_exp
 | A rate goes live only after a second person approves it | CHECK `approved_by <> created_by`. Approved versions of the same rule can't overlap in time (`EXCLUDE USING gist` on the effective date range). |
 | A bank account or payee is exactly one of organisation or agent | CHECK `num_nonnulls(organisation_id, agent_id) = 1` on `bank_account`, plus a CHECK matching `party` on `payout_line`. |
 | An organisation always has an admin | Registration creates the organisation and its admin role in one transaction. A trigger blocks ending the last active admin role. |
+| An organisation of one stays consistent | CHECK: `kind = 'agency'` requires `pan_enc` and `payout_mode`; `kind = 'individual'` requires `pan_enc`, `gstin` and `payout_mode` to be null. Triggers: an individual organisation has exactly one active membership (its admin) and no `bank_account` rows, and an `organisation`-scope agent rate rule can't point at one (product sets an `agent` override instead). |
 | Every tenant row has an organisation | `organisation_id NOT NULL` on every tenant table. An independent agent has an organisation of one, so there's no null case. |
 | Rows of one organisation can't point at another's | Composite foreign keys such as `(customer_id, organisation_id)` → `customer(id, organisation_id)`. They always apply because `organisation_id` is never null (PostgreSQL skips a composite foreign key check when any of its columns is null). |
 | Each organisation sees only its own data | Row-level security (see 08). |
-| No floats | Money columns are `bigint`, rates are `int`. |
+| No floats | Money columns are `bigint` paise; rates are exact decimals (`numeric(6,4)` percentages). |
 
 ## 2.5 Explaining a payout months later
 
@@ -435,8 +438,8 @@ Question from finance in October: *"Why did Ravi get ₹7,056 on 12 Feb?"* Every
 |---|---|---|
 | 1 | `payout_line` in batch PB-2027-02-12 + its `payout_attempt` | Ravi: gross ₹7,200, recovery ₹0, taxable ₹7,200, TDS 2% = ₹144, net ₹7,056. Sent to bank account version 2 (frozen at approval), settled, UTR on record. |
 | 2 | `payout_line_item` → `payout_event` `released` for L-1001 | The line paid exactly one loan |
-| 3 | `agent_rate_rule` v3 (scope agent, Ravi, Lender A PL Standard) | 160 bps, effective 1 Jan 2027, created by product user P1, approved by P2 |
-| 4 | `lender_rate_rule` v2 (Lender A PL Standard) | 250 bps on Net Disbursed |
+| 3 | `agent_rate_rule` v3 (scope agent, Ravi, Lender A PL Standard) | 1.6%, effective 1 Jan 2027, created by product user P1, approved by P2 |
+| 4 | `lender_rate_rule` v2 (Lender A PL Standard) | 2.5% on Net Disbursed |
 | 5 | `disbursal` L-1001 v1 | Net Disbursed ₹4,50,000 on 12 Jan 2027, ARN `LA-778201` |
 | 6 | `recon_match` → `statement_line` → `receipt_allocation` → `bank_receipt` | Lender A's January statement line for that ARN (₹11,250 + ₹2,025 GST, less ₹225 TDS deducted by the lender), fully paid out of the bank receipt with UTR … on 10 Feb |
 | 7 | `status_event` timeline → `lender_event_raw` | The "disbursed" webhook from Lender A, with its original payload |
@@ -445,9 +448,9 @@ A rule changed later doesn't affect this answer, because events point to the rul
 
 ## 2.6 Worked loan L-1001 in the ledger
 
-L-1001: Lender A, PL, journey Standard. Net Disbursed ₹4,50,000. Lender pays 250 bps = ₹11,250 and deducts its own
+L-1001: Lender A, PL, journey Standard. Net Disbursed ₹4,50,000. Lender pays 2.5% = ₹11,250 and deducts its own
 TDS of 2% from what it pays us. The organisation Acme Associates is paid `separate`: the organisation total is the
-200 bps default = ₹9,000. Ravi, a sub-agent, has an override of 160 bps = ₹7,200, and Acme keeps ₹1,800. Ravi isn't
+2% default = ₹9,000. Ravi, a sub-agent, has an override of 1.6% = ₹7,200, and Acme keeps ₹1,800. Ravi isn't
 GST-registered; Acme is. TDS 2% and GST 18% are example rates (A-10, A-11, A-17). The clawback (20 Mar) and the next payout (12 Apr) fall on
 either side of the 31 Mar financial year end, so this example also shows the year-end rule for TDS (A-10).
 
@@ -477,7 +480,8 @@ Each row sums to zero. Where it ends:
   `tds_receivable:LenderA` holds ₹1,025: ₹225 from FY 2026-27 and ₹800 from FY 2027-28. Finance matches each year's
   amount against the lender's TDS certificates every quarter.
 - **Acme:** ₹2,124 recovery receivable: commission ₹1,800 and GST ₹324, kept apart. It's netted from Acme's next
-  transfer, and TDS there is worked out on commission only.
+  transfer, and TDS there is worked out on commission only. Whether the GST part is taken before Acme's credit note
+  arrives is to be consulted with the CA (A-18).
 - **Orenda:** revenue and expense for L-1001 both return to zero, and the ₹2,250 margin is gone with the
   foreclosure.
 
@@ -507,21 +511,45 @@ never drift from the events. It can be rebuilt from the events at any time with 
 ```sql
 -- tds_paise is set only on 'paid' and 'recovered' events, and gst_paise only on
 -- 'released' and 'clawback' events (CHECK constraints), so no amount is counted twice.
-select disbursal_id, party, organisation_id, agent_id,
-  sum(amount_paise) filter (where event_type in ('expected', 'slab_adjusted')) as expected_paise,
-  sum(amount_paise) filter (where event_type = 'released')                    as released_commission_paise,
-  sum(gst_paise)    filter (where event_type = 'released')                    as released_gst_paise,
-  sum(amount_paise) filter (where event_type = 'paid')                        as paid_commission_paise,
-  sum(tds_paise)    filter (where event_type in ('paid', 'recovered'))        as tds_paise,
-  sum(amount_paise) filter (where event_type = 'clawback')                    as clawed_back_commission_paise,
-  sum(gst_paise)    filter (where event_type = 'clawback')                    as clawed_back_gst_paise,
-  sum(amount_paise) filter (where event_type in ('recovered',
-                     'recovery_transferred_out', 'recovery_transferred_in'))  as recovery_movement_paise
-from payout_event
-where party <> 'lender'
-group by disbursal_id, party, organisation_id, agent_id;
+with ev as (
+  select disbursal_id, party, organisation_id, agent_id,
+    sum(amount_paise) filter (where event_type in ('expected', 'slab_adjusted')) as expected_paise,
+    sum(amount_paise) filter (where event_type = 'released')                    as released_commission_paise,
+    sum(gst_paise)    filter (where event_type = 'released')                    as released_gst_paise,
+    sum(amount_paise) filter (where event_type = 'paid')                        as paid_commission_paise,
+    sum(tds_paise)    filter (where event_type in ('paid', 'recovered'))        as tds_paise,
+    sum(amount_paise) filter (where event_type = 'clawback')                    as clawed_back_commission_paise,
+    sum(gst_paise)    filter (where event_type = 'clawback')                    as clawed_back_gst_paise,
+    sum(amount_paise) filter (where event_type in ('recovered',
+                       'recovery_transferred_out', 'recovery_transferred_in'))  as recovery_movement_paise
+  from payout_event
+  where party <> 'lender'
+  group by disbursal_id, party, organisation_id, agent_id
+),
+bal as (  -- balances from the ledger: postings are tagged with their event, and each event has one payee
+  select e.disbursal_id, e.party, e.organisation_id, e.agent_id,
+    -sum(p.amount_paise) filter (where a.account_type = 'payee_payable')       as owed_to_payee_paise,
+     sum(p.amount_paise) filter (where a.account_type = 'recovery_receivable') as owed_by_payee_paise
+  from payout_event e
+  join posting p        on p.payout_event_id = e.id
+  join ledger_account a on a.id = p.ledger_account_id
+  where e.party <> 'lender'
+  group by e.disbursal_id, e.party, e.organisation_id, e.agent_id
+)
+select ev.*,
+  coalesce(bal.owed_to_payee_paise, 0) as owed_to_payee_paise,
+  coalesce(bal.owed_by_payee_paise, 0) as owed_by_payee_paise,
+  exists (select 1 from payout_event l
+          where l.disbursal_id = ev.disbursal_id
+            and l.party = 'lender' and l.event_type = 'lender_received') as lender_paid
+from ev
+left join bal
+  on  bal.disbursal_id = ev.disbursal_id and bal.party = ev.party
+  and bal.organisation_id = ev.organisation_id          -- never null (organisation of one)
+  and bal.agent_id is not distinct from ev.agent_id;    -- null when the payee is the organisation
 ```
 
-Balances (what Orenda owes a payee, what a payee owes Orenda) come from the ledger postings tagged with each event.
-Every event has exactly one payee, so the postings never mix two payees. Amounts are signed deltas, so a slab
+Balances (what Orenda owes a payee, what a payee owes Orenda) come from the ledger postings tagged with each event,
+so the summary can never disagree with the books. Every event has exactly one payee, so the postings never mix two
+payees. Amounts are signed deltas, so a slab
 adjustment or a correction simply adds to the sum, and no row is ever filtered out as "superseded".

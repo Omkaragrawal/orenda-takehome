@@ -120,8 +120,8 @@ sequenceDiagram
 Today's rates are flat (A-04). The rule model supports slabs, and this flow shows them on an **illustrative** rule,
 switched on only for this example.
 
-**The illustrative rule:** Acme's organisation-level agent rule for Lender A PL Standard is 200 bps up to ₹1 crore of
-Acme's monthly Net Disbursed, and 220 bps above that, for **every** loan that month. On 28 Jan a new disbursal takes
+**The illustrative rule:** Acme's organisation-level agent rule for Lender A PL Standard is 2% up to ₹1 crore of
+Acme's monthly Net Disbursed, and 2.2% above that, for **every** loan that month. On 28 Jan a new disbursal takes
 Acme's January volume past ₹1 crore.
 
 ```mermaid
@@ -137,15 +137,15 @@ sequenceDiagram
     Q-->>R: Reprice (rule, Acme, Jan)
     R->>DB: Lock the agent_slab_state row, bump reprice_seq
     loop Every Acme disbursal in January
-        R->>DB: target = net disbursed x 220 bps, rounded to the paisa
+        R->>DB: target = net disbursed x 2.2%, rounded to the paisa
         R->>DB: booked = sum of expected + slab_adjusted for this loan and beneficiary
         R->>DB: post slab_adjusted = target minus booked (skip if zero)
     end
     R->>DB: Commit, release the lock
 ```
 
-**For L-1001:** the organisation total goes from 200 bps (₹9,000) to 220 bps (₹9,900), so +₹900. Ravi's share is his
-own flat 160 bps (₹7,200), so the whole +₹900 is Acme's. Acme's share rises from ₹1,800 to ₹2,700.
+**For L-1001:** the organisation total goes from 2% (₹9,000) to 2.2% (₹9,900), so +₹900. Ravi's share is his
+own flat 1.6% (₹7,200), so the whole +₹900 is Acme's. Acme's share rises from ₹1,800 to ₹2,700.
 
 **Why this is simple here:** agents are paid only after the lender pays (A-02). The lender pays for January loans in
 February, so on 28 Jan nothing has been paid and no money has to come back from anyone. Only expected amounts change.
@@ -179,7 +179,7 @@ February, so on 28 Jan nothing has been paid and no money has to come back from 
    uplift is Orenda's cost, but the loan must still be one whose lender payment matched.
 8. **Dropping back under a slab before month close.** Volume counts only loans that still stand. A cancellation or
    clawback that takes Acme's January volume back under ₹1 crore before month close re-tiers **down** with the same
-   job: the target falls back to 200 bps, target minus booked is negative, and `reprice_seq` goes up. In an open month
+   job: the target falls back to 2%, target minus booked is negative, and `reprice_seq` goes up. In an open month
    nothing has normally been paid, so only expected amounts fall. If a loan was already paid (rule 7), the negative
    difference becomes a recovery, netted like a clawback (flow 3.3). Once the month closes, its slab is final.
 
@@ -220,7 +220,7 @@ sequenceDiagram
 | Party | Result |
 |---|---|
 | Ravi | Cash ₹7,056 + ₹2,600 = ₹9,656, plus TDS ₹144 + ₹200 = ₹344, makes ₹10,000, his true earnings. The financial year ended on 31 Mar, between the clawback and this transfer, so the fallback applies: TDS from the closed year isn't changed, the new commission is taxed in full, and the recovery is taken in full (A-10). |
-| Acme | ₹2,124 recovery (the ₹2,088 it received + ₹36 TDS), taken from Acme's next transfer. Its GST reversal waits for Acme's own credit note. |
+| Acme | ₹2,124 recovery (the ₹2,088 it received + ₹36 TDS), taken from Acme's next transfer. Its GST reversal waits for Acme's own credit note. Whether the ₹324 is taken before that credit note arrives is to be consulted (A-18). |
 | Lender A | Its March statement takes back ₹13,275, matched to Orenda's credit note. Its TDS on that statement is on the new commission only, for the same year-end reason (A-17). |
 | Orenda | Revenue and expense for L-1001 both go back to zero. |
 
@@ -233,8 +233,9 @@ sequenceDiagram
    due after netting, so the payee's TDS stays at exactly the configured % of what they truly earned. Had this
    clawback been netted in the same year, Ravi would have ₹2,800 due, TDS ₹56 and ₹2,744 transferred. Across a year
    end, the fallback above applies (A-10). A transfer is never negative: anything left carries forward.
-3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, a `recovery_transferred` event
-   moves the debt to the organisation (A-09). For an organisation paid `org_only`, the organisation owes it from the
+3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, two events in one journal
+   entry move the debt to the organisation: `recovery_transferred_out` on the sub-agent and `recovery_transferred_in`
+   on the organisation (A-09). For an organisation paid `org_only`, the organisation owes it from the
    start.
 4. **Write-off** of an unrecoverable amount needs a finance maker and a different finance checker.
 5. **Every step is a new event** with a balanced journal entry. Nothing already paid is edited.
@@ -249,7 +250,7 @@ pays its total. Here are two of the loans:
 | ARN | Our expected | Statement | Result |
 |---|---|---|---|
 | `LA-778201` (L-1001) | ₹11,250 + ₹2,025 GST − ₹225 lender TDS | ₹11,250 + ₹2,025 GST − ₹225 TDS | **matched**: cash allocated, Ravi and Acme released |
-| `LA-778940` (L-1002) | 250 bps × ₹4,50,000 = ₹11,250 | 225 bps = ₹10,125 | **rate_mismatch** ₹1,125: held, goes to finance |
+| `LA-778940` (L-1002) | 2.5% × ₹4,50,000 = ₹11,250 | 2.25% = ₹10,125 | **rate_mismatch** ₹1,125: held, goes to finance |
 
 ```mermaid
 sequenceDiagram

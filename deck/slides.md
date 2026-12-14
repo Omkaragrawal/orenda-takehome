@@ -140,19 +140,19 @@ Talk track (~2 min): Lender clocks and retries are unreliable, so "newest timest
 
 ## Flow 2 · An organisation crosses a slab late in the month
 
-Illustrative rule (rates are flat today): Acme gets 200 bps up to ₹1 crore a month, and **220 bps on every loan that month** above it. On 28 Jan Acme crosses ₹1 crore.
+Illustrative rule (rates are flat today): Acme gets 2% up to ₹1 crore a month, and **2.2% on every loan that month** above it. On 28 Jan Acme crosses ₹1 crore.
 
 | Step | What happens |
 |---|---|
 | Lock | `slab_state` row for (rule, Acme, January) |
-| For each January loan | target = Net Disbursed × 220 bps; booked = everything already expected; post **target − booked** |
-| L-1001 | Org total ₹9,000 → ₹9,900. Ravi's own 160 bps is unchanged, so Acme's share goes **₹1,800 → ₹2,700** |
+| For each January loan | target = Net Disbursed × 2.2%; booked = everything already expected; post **target − booked** |
+| L-1001 | Org total ₹9,000 → ₹9,900. Ravi's own 1.6% is unchanged, so Acme's share goes **₹1,800 → ₹2,700** |
 | Why it's easy | Payout happens after the lender pays, so on 28 Jan **nothing has been paid yet**; only expected amounts move |
 
 <span class="small">Safe to retry (idempotency key per loan, beneficiary, month, rule version, reprice count). A cancellation before month close can take Acme back under ₹1 crore: the same job re-tiers **down**. IST months, final at month close. Lender and sub-agent slabs use the same job.</span>
 
 <!--
-Talk track (~2 min): The trap here is adding a blind "+20 bps" adjustment, which double-books on retries or races. Computing target minus booked, under one lock per beneficiary and month, is correct whether it runs once, twice, or crosses two slabs.
+Talk track (~2 min): The trap here is adding a blind "+0.2%" adjustment, which double-books on retries or races. Computing target minus booked, under one lock per beneficiary and month, is correct whether it runs once, twice, or crosses two slabs.
 -->
 
 ---
@@ -184,7 +184,7 @@ Talk track (~2 min): Within one financial year, netting inside the next transfer
 | ARN | Expected | Statement | Result |
 |---|---|---|---|
 | LA-778201 (L-1001) | ₹11,250 + GST − ₹225 lender TDS | Same | Matched and funded: payees released |
-| LA-778940 (L-1002) | ₹11,250 (250 bps) | ₹10,125 (225 bps) | **rate_mismatch ₹1,125**: held, sent to finance |
+| LA-778940 (L-1002) | ₹11,250 (2.5%) | ₹10,125 (2.25%) | **rate_mismatch ₹1,125**: held, sent to finance |
 
 <span class="small">Three-way: our records, the statement, and the bank. Expected cash is commission + GST − the lender's TDS. Classes: short, excess, rate, lender TDS, missing, unknown, credit-note, in transit. If finance accepts a shortfall, the lender rule decides: pass it to payees pro rata (default) or Orenda absorbs it.</span>
 
@@ -269,9 +269,9 @@ Talk track (~2 min): RLS is the second wall behind application checks. A missing
 | Area | Setup |
 |---|---|
 | **Tool** | Claude Code GitHub Action, with Claude on Bedrock through India in-region inference |
-| **Context** | `CLAUDE.md` + path-scoped review rules, loaded from the **base branch**, so a PR can't rewrite its own rules |
-| **Blocks a merge** | Floats in money code, UPDATE/DELETE on the ledger, a tenant table without RLS, PII in logs, secrets (deterministic gates + AI on sensitive paths) |
-| **Guardrails** | Read and comment only; PR text treated as data; forks reviewed only after a maintainer label, with no code checkout |
+| **Context** | `AGENTS.md`, `REVIEW.md`, `MISTAKES.md` and the Part 1 docs; the rules load from the **base branch**, so a PR can't rewrite its own rules |
+| **Blocks a merge** | Machine checks on every path: floats in money code, UPDATE/DELETE on the ledger, a tenant table without forced RLS, PII in logs, secrets. The AI blocks only on sensitive paths, for its `B-` rules |
+| **Guardrails** | Read and comment only; OIDC, no stored keys; PR text treated as data; a script, not the AI's comments, decides the check; fork PRs go to a human |
 | **Measuring** | Fix rate, false-block rate, `ai-missed` bugs, seeded-bug canary PRs, cost per PR |
 
 <!--
@@ -323,9 +323,9 @@ Talk track (~1 min): Close with the riskiest assumptions and how they're tested 
 
 | | Today (3k agents) | 15k agents |
 |---|---|---|
-| Infrastructure (RDS, EC2, Kafka brokers, network, logs, DR, staging) | ≈ ₹1.35 lakh | ≈ ₹3.45 lakh |
+| Infrastructure (RDS, EC2, Kafka brokers, document worker, network, logs, DR, staging) | ≈ ₹1.45 lakh | ≈ ₹3.8 lakh |
 | Vendors (WhatsApp, SMS, KYC, bank fees, AI review) | ≈ ₹1 lakh | ≈ ₹3.45 lakh |
-| **Total** | **≈ ₹2.35 lakh** | **≈ ₹6.9 lakh** |
+| **Total** | **≈ ₹2.45 lakh** | **≈ ₹7.25 lakh** |
 
 **Biggest drivers:** messaging grows with every status change; RDS sized for month-end; logs. Kafka is self-hosted: ≈ $250 a month against ≈ $680 for MSK Serverless.
 

@@ -1,0 +1,29 @@
+# Row-level security is never bypassed or switched off, and policies name their role. REVIEW.md B-06.
+# "Every tenant table has NOT NULL organisation_id and forced RLS" is checked on the migrated database
+# by .github/scripts/check-rls.sql, which is exact where a regex can't be.
+rules:
+  - id: no-bypass-rls
+    languages: [generic]
+    severity: ERROR
+    message: Never grant BYPASSRLS. Staff use their own roles and policies.
+    paths:
+      include: ['*.sql', 'database/migrations/']
+    pattern-regex: (?i)\bbypassrls\b
+
+  - id: no-disable-rls
+    languages: [generic]
+    severity: ERROR
+    message: Row-level security must stay enabled and forced on tenant tables.
+    paths:
+      include: ['*.sql', 'database/migrations/']
+    pattern-regex: (?i)\b(disable|no\s+force)\s+row\s+level\s+security\b
+
+  - id: policy-needs-role
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A policy without TO applies to every role, so agent rules would also hide data from staff.
+      Write it TO app_agent or to a staff role.
+    paths:
+      include: ['*.sql', 'database/migrations/']
+    pattern-regex: (?is)create\s+policy\s+\w+\s+on\s+\w+(?:(?!\bto\b)[^;])*;

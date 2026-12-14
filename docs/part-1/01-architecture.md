@@ -53,7 +53,7 @@ Lenders have no portal on our side (see [04-decisions.md](04-decisions.md)).
 ```mermaid
 flowchart TB
     subgraph Clients
-        WEB[Next.js web app: agent, org, ops, product, finance, manager and CXO areas]
+        WEB[Next.js agent and org app, admin-framework consoles for ops, product, finance, managers and CXO]
         CON[Consent page: public, signed link, OTP]
     end
 
@@ -66,6 +66,7 @@ flowchart TB
         API[API service: AdonisJS, modular monolith, incl. webhook intake and OTP login]
         WRK[Workers: same AdonisJS codebase, Kafka consumers]
         RLY[Outbox relay]
+        SCH[Scheduler: AdonisJS, 2 replicas, one leader]
         PRS[Statement parser: Python]
         DOCW[Document worker: malware scan, Aadhaar masking]
     end
@@ -80,7 +81,6 @@ flowchart TB
 
     subgraph Async
         KAF[[Kafka on EC2: 3 brokers, one per AZ, retry and dead-letter topics]]
-        EBS[EventBridge Scheduler]
     end
 
     LENDERS[Lender APIs]
@@ -93,7 +93,7 @@ flowchart TB
     API --> S3
     OB -.-> RLY
     RLY -.-> KAF
-    EBS -.-> KAF
+    SCH -.-> OB
     KAF -.-> WRK
     KAF -.-> PRS
     KAF -.-> DOCW
@@ -106,7 +106,7 @@ flowchart TB
     WRK -.-> KYCX[KYC provider]
     WRK -.-> MSGX[WhatsApp, SMS, email notifications]
     API --> OTPX[SMS vendor for OTP, sync, with a backup vendor]
-    WRK -.-> BANKX[Bank: payout API, status, statements]
+    WRK -.-> BANKX[Bank: signed payout file and UTR import in R1, API later, statements]
     BANKX -.-> WRK
 ```
 
@@ -141,8 +141,12 @@ left for a later release.
 - `api`: AdonisJS.
 - `worker`: the same AdonisJS codebase, started as Kafka consumers through ace commands.
 - `relay`: moves outbox rows to Kafka.
+- `scheduler`: the same AdonisJS codebase, firing time-based jobs (see below).
 - `parser`: Python, one job only, reading lender statements.
-- `document worker`: Python as well, for OCR-based Aadhaar masking. It shares the parser's image.
+- `document worker`: Python as well (ClamAV malware scan and OCR-based Aadhaar masking). It shares the parser's
+  image but runs as **its own ECS service on its own small Auto Scaling group**, so ClamAV's in-memory signature
+  database (about 1.5 GB) and OCR's CPU bursts never compete with the API. It scales on Kafka consumer lag; uploads
+  don't wait for it. OCR is an open-source engine inside the container: no per-page fee, and nothing leaves the VPC.
 
 There is one repository, one database and one migration history.
 
@@ -159,8 +163,9 @@ ZooKeeper), with replication factor 3, at least 2 in-sync replicas, and encrypte
   ops console.
 - **Kafka is not the record.** The outbox in Postgres is, so topics can be rebuilt from it, including in the DR
   region.
-- **Scheduled jobs:** EventBridge Scheduler publishes the time-based ones (TAT checks, month close, payout runs,
-  purges) to a topic.
+- **Scheduled jobs** (TAT checks, month close, payout runs, purges) run from a small scheduler process in the same
+  AdonisJS codebase. It runs as 2 replicas, and a PostgreSQL advisory lock lets only one of them fire jobs. Each
+  firing writes an outbox row keyed by job and period, so a double fire after a failover does nothing.
 
 ## 1.3 Sync vs async
 
@@ -191,11 +196,11 @@ its events.
 | Customers and consent | `customer`, `consent`, `disclosure` | OTP consent, consent withdrawal, data requests |
 | Applications | `application`, `document` | Create, upload, mask Aadhaar, purge |
 | Lender integration | `lender`, `lender_product`, `lender_product_journey`, `application_lender`, `lender_event_raw`, `lender_status_map`, `lender_status_transition`, `status_event`, `document_request`, `disbursal` | Adapters, webhooks, ops entry, timelines, TAT |
-| Commission rules | `lender_rate_rule`, `lender_rate_slab`, `agent_rate_rule`, `agent_rate_slab`, `slab_state` | Rate setup with maker and checker, slab repricing |
-| Money | `payout_event`, `ledger_account`, `journal_entry`, `posting`, `gst_document` | Expected, released, clawback and recovery events and their postings |
+| Commission rules | `lender_rate_rule`, `lender_rate_slab`, `agent_rate_rule`, `agent_rate_slab`, `lender_slab_state`, `agent_slab_state` | Rate setup with maker and checker, slab repricing |
+| Money | `payout_event`, `application_payout_summary`, `ledger_account`, `journal_entry`, `posting`, `gst_document` | Expected, released, clawback and recovery events and their postings |
 | Payouts | `payout_batch`, `payout_line`, `payout_line_item`, `payout_attempt` | Batches, TDS on the amount due after netting, bank transfer and settlement |
 | Reconciliation | `statement`, `statement_line`, `bank_receipt`, `receipt_allocation`, `recon_match`, `recon_exception` | Parse, three-way match with cash allocation, exception queue |
-| Reporting | views only | Agent earnings, finance balances, CXO dashboards |
+| Reporting | views only | Agent earnings, finance balances, dashboards in the app |
 | Platform | `outbox`, `audit_log` | Event publishing, audit chain |
 
 ## 1.5 Who uses what

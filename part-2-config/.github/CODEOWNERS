@@ -1,0 +1,29 @@
+# Team handles are placeholders for the system repo's GitHub teams.
+# Branch protection on main: require review from code owners, and require the
+# "CI gates" and "AI review" checks. Admins can't bypass.
+
+# Default: any engineer
+*                              @orenda-eng/engineers
+
+# Review rules, CI and gates: the lead (a PR must not weaken its own review)
+/AGENTS.md                     @orenda-eng/lead
+/CLAUDE.md                     @orenda-eng/lead
+/REVIEW.md                     @orenda-eng/lead
+/MISTAKES.md                   @orenda-eng/lead
+/.github/                      @orenda-eng/lead
+/semgrep/                      @orenda-eng/lead
+
+# Money: the lead plus the money owner
+/app/modules/money/            @orenda-eng/lead @orenda-eng/money
+/app/modules/payouts/          @orenda-eng/lead @orenda-eng/money
+/app/modules/reconciliation/   @orenda-eng/lead @orenda-eng/money
+/app/modules/commission_rules/ @orenda-eng/lead @orenda-eng/money
+/services/parser/              @orenda-eng/lead @orenda-eng/money
+
+# Schema, tenancy and personal data
+/database/migrations/          @orenda-eng/lead
+/app/modules/platform/         @orenda-eng/lead
+/app/modules/identity/         @orenda-eng/lead
+/app/modules/customers/        @orenda-eng/lead
+/services/document_worker/     @orenda-eng/lead
+/infra/                        @orenda-eng/lead

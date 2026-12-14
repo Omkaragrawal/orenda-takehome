@@ -1,0 +1,17 @@
+# Same rule as ledger-sql.yml, for the query builder in TypeScript. REVIEW.md B-02.
+rules:
+  - id: ledger-append-only-querybuilder
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      payout_event, journal_entry, posting, payout_line_item and audit_log are append-only.
+      Don't update or delete them; add a correcting row.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.from($T). ... .update(...)
+          - pattern: $DB.from($T). ... .delete(...)
+          - pattern: $DB.query().from($T). ... .update(...)
+          - pattern: $DB.query().from($T). ... .delete(...)
+      - metavariable-regex:
+          metavariable: $T
+          regex: ^['"](payout_event|journal_entry|posting|payout_line_item|audit_log)['"]$
