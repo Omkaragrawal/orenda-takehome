@@ -51,7 +51,7 @@ export function initHero(
   }
 
   // Rupee particles rising from the bottom layer to the top.
-  const COUNT = reduced ? 0 : 420;
+  const COUNT = 420; // drawn still when motion is reduced
   const top = ((LAYERS - 1) / 2) * GAP;
   const pos = new Float32Array(COUNT * 3);
   const speed = new Float32Array(COUNT);

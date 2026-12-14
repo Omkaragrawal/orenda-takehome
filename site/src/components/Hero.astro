@@ -60,11 +60,9 @@ import { layers, REPO } from '../data/site';
     api.setTheme(document.documentElement.dataset.theme === 'dark');
     window.addEventListener('themechange', (e) => api.setTheme((e as CustomEvent).detail === 'dark'));
   };
-  // With reduced motion, the still CSS layers stay and Three.js is never downloaded.
-  if (!reduced) {
-    if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
-    else setTimeout(start, 300);
-  }
+  // Always 3D. With reduced motion the scene is drawn once and stays still (hero3d.ts).
+  if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
+  else setTimeout(start, 300);
 </script>
 
 <style>

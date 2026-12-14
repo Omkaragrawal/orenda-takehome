@@ -293,7 +293,7 @@ Talk track (~2 min): RLS is the second wall behind application checks. A missing
 | **Tool** | Claude Code GitHub Action, with Claude on Bedrock through India in-region inference |
 | **Context** | `AGENTS.md`, `REVIEW.md`, `MISTAKES.md` and the Part 1 docs; the rules load from the **base branch**, so a PR can't rewrite its own rules |
 | **Blocks a merge** | Machine checks on every path: floats in money code, UPDATE/DELETE on the ledger, a tenant table without forced RLS, PII in logs, secrets. The AI blocks only on sensitive paths, for its `B-` rules |
-| **Guardrails** | Read and comment only; OIDC, no stored keys; PR text treated as data; a script, not the AI's comments, decides the check; fork PRs go to a human |
+| **Guardrails** | Read and comment only; OIDC, no stored keys; PR text treated as data; a script, not the AI's comments, decides the check; the review runs from main, so a PR can't change it |
 | **Measuring** | Fix rate, false-block rate, `ai-missed` bugs, seeded-bug canary PRs, cost per PR |
 
 <!--
