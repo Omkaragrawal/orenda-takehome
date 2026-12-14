@@ -147,7 +147,8 @@ left for a later release.
 - `web`: Next.js.
 - `api`: AdonisJS.
 - `worker`: the same AdonisJS codebase, started as Kafka consumers through ace commands.
-- `relay`: moves outbox rows to Kafka.
+- `relay`: moves outbox rows to Kafka. It runs as two copies; each claims rows with `FOR UPDATE SKIP LOCKED`, so
+  a row is never sent by both at once.
 - `scheduler`: the same AdonisJS codebase, firing time-based jobs (see below).
 - `parser`: Python, one job only, reading lender statements.
 - `document worker`: Python as well (ClamAV malware scan and OCR-based Aadhaar masking). It shares the parser's
@@ -167,12 +168,14 @@ ZooKeeper), with replication factor 3, at least 2 in-sync replicas, and encrypte
   stay in order within a partition.
 - **Idempotent consumers:** every message carries a business key, so a message delivered twice does no harm.
 - **Failures:** a failing message moves to a retry topic, then to a dead-letter topic, with a replay button in the
-  ops console.
+  ops console. Later messages for the same key wait behind a message in retry, so one loan's events stay in order.
 - **Kafka is not the record.** The outbox in Postgres is, so topics can be rebuilt from it, including in the DR
   region.
 - **Scheduled jobs** (TAT checks, month close, payout runs, purges) run from a small scheduler process in the same
   AdonisJS codebase. It runs as 2 replicas, and a PostgreSQL advisory lock lets only one of them fire jobs. Each
-  firing writes an outbox row keyed by job and period, so a double fire after a failover does nothing.
+  firing writes an outbox row keyed by job and period, so a double fire after a failover does nothing. On start, and
+  whenever the leader changes, it checks for periods that should have fired and fires any that are missing, under
+  the same keys, so a period is never skipped.
 
 ## 1.3 Sync vs async
 
@@ -188,7 +191,8 @@ ZooKeeper), with replication factor 3, at least 2 in-sync replicas, and encrypte
 | All reads and reports | Clawbacks, document purges, audit log export |
 
 The rule: a request waits only for our own database. Anything that calls another company's system, or that may take
-more than a second, goes through Kafka.
+more than a second, goes through Kafka. The one exception is the OTP text message, sent directly with a short
+timeout and a backup vendor, because login and consent can't wait behind batch work.
 
 ## 1.4 Modules and the tables they own
 
@@ -220,7 +224,7 @@ its events.
 | Ops | Ops console | Agents, applications, timelines; documents only while a task needs them | KYC decisions, manual lender status, status sheets, payee assignment for `TBC`, moving an agent to a different RM |
 | Product | Product console | Lenders, products, journeys, rules | Create a rule (maker) or approve another person's rule (checker) |
 | Finance | Finance console | Lender receivables, payee balances, statements, exceptions | Upload statements, resolve exceptions, make or approve payout batches |
-| RM (a senior agent) | Agent area plus a team view | Applications and timelines of every agent under them, in any organisation, read-only; no borrower documents or earnings of others | Their own applications; moving an agent below them to a different RM |
+| RM (a senior agent) | Agent area plus a team view | Applications and timelines of every agent reporting to them, in any organisation; no earnings of others | Their own applications and their team's (view and update, not create or delete); moving an agent below them to a different RM |
 | CXO | Dashboards | Everything, read-only, borrower data masked | Nothing |
 | Tech and admin | Admin tools | Config and logs, no borrower personal data by default | Config; break-glass access is time-limited, needs a reason and is logged |
 | Lender | No portal | — | Sends webhooks or receives API calls |

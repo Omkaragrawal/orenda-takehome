@@ -69,11 +69,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # The rules come from main, so a PR can't weaken the rules it's checked against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
+          sparse-checkout: semgrep
+          persist-credentials: false
       # The rules live in semgrep/, not a dot-folder: `semgrep --test` skips hidden folders.
       - name: Rules pass their own tests
-        run: semgrep --test semgrep
+        run: semgrep --test base/semgrep
       - name: Scan
-        run: semgrep scan --config semgrep --exclude semgrep --error --metrics=off
+        run: semgrep scan --config base/semgrep --exclude semgrep --exclude base --error --metrics=off
 
   migrations:
     name: Migration safety and RLS
@@ -108,9 +115,9 @@ jobs:
       - name: Apply, then check every tenant table
         run: |
           node ace migration:run --force
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/check-rls.sql
-      - name: Migrations roll back cleanly
-        run: node ace migration:rollback --batch=0 --force
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../base/.github/scripts/check-rls.sql  # the check from main
+      - name: This PR's migrations roll back cleanly
+        run: node ace migration:rollback --force  # the last batch only: this PR's new migrations
 
   secrets:
     name: Secrets scan

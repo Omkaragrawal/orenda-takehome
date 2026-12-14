@@ -1,0 +1,22 @@
+# No personal data in Python logs (statement parser, document worker). REVIEW.md B-08.
+rules:
+  - id: pii-in-log-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This log call includes a personal field (PAN, Aadhaar, mobile, email, date of birth or bank account).
+      Log record IDs instead.
+    patterns:
+      - pattern-either:
+          - pattern: logging.$LVL(..., <... $OBJ.$F ...>, ...)
+          - pattern: logger.$LVL(..., <... $OBJ.$F ...>, ...)
+          - pattern: log.$LVL(..., <... $OBJ.$F ...>, ...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i)^(pan|pan_?number|aadhaar\w*|mobile\w*|phone\w*|email|dob|date_?of_?birth|account_?number)$
+
+  - id: money-float-python
+    languages: [python]
+    severity: ERROR
+    message: Statement amounts are parsed to integer paise with Decimal, never float. REVIEW.md B-01.
+    pattern: float(...)

@@ -116,12 +116,28 @@ export function initHero(
   let mouseX = 0;
   window.addEventListener('pointermove', (e) => (mouseX = e.clientX / innerWidth - 0.5), { passive: true });
 
+  // The loop runs only while the hero is on screen and the tab is visible.
   let visible = true;
-  new IntersectionObserver(([en]) => (visible = en.isIntersecting)).observe(canvas);
+  let running = false;
+  const wake = () => {
+    if (!reduced && visible && !document.hidden && !running) {
+      running = true;
+      requestAnimationFrame(frame);
+    }
+  };
+  new IntersectionObserver(([en]) => {
+    visible = en.isIntersecting;
+    wake();
+  }).observe(canvas);
+  document.addEventListener('visibilitychange', wake);
 
   let t = 0;
-  const frame = () => {
-    if (visible && !document.hidden) {
+  function frame() {
+    if (!visible || document.hidden) {
+      running = false;
+      return;
+    }
+    {
       t += 0.005;
       group.rotation.y = Math.sin(t) * 0.18 + mouseX * 0.25;
       for (let i = 0; i < COUNT; i++) {
@@ -133,9 +149,9 @@ export function initHero(
       renderer.render(scene, camera);
     }
     requestAnimationFrame(frame);
-  };
+  }
   if (reduced) renderer.render(scene, camera);
-  else requestAnimationFrame(frame);
+  else wake();
 
   return {
     highlight(i) {

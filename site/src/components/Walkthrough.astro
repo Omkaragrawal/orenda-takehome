@@ -26,14 +26,22 @@ const s0 = steps[0];
       </ol>
 
       <div class="pin">
-        <div class="board" aria-live="polite">
-          <div class="track" role="tablist" aria-label="Steps">
+        <div class="board">
+          <div class="track" aria-label="Steps">
             {steps.map((s, i) => (
-              <button role="tab" data-go={i} aria-selected={i === 0 ? 'true' : 'false'} title={`${s.date}: ${s.title}`}><span>{s.date}</span></button>
+              <button data-go={i} aria-current={i === 0 ? 'step' : undefined} aria-label={`${s.date}: ${s.title}`}><span aria-hidden="true">{s.date}</span></button>
             ))}
           </div>
 
-          <div class="parties">
+          <!-- On narrow screens the story is shown here, next to the numbers. -->
+          <div class="step-text" id="step-text">
+            <span class="date mono">{s0.date}</span>
+            <h3 class="serif">{s0.title}</h3>
+            <p>{s0.body}</p>
+            <a href={s0.link}>See it in the docs →</a>
+          </div>
+
+          <div class="parties" aria-hidden="true">
             <div class="party">
               <p class="who">Ravi <span>sub-agent · 1.6%</span></p>
               <dl>
@@ -60,13 +68,15 @@ const s0 = steps[0];
               </dl>
             </div>
           </div>
+          <!-- One plain sentence per step for screen readers, instead of the animated numbers. -->
+          <p class="sr-only" aria-live="polite" id="sr-status"></p>
 
           <p class="check mono" id="check">Check: cash ₹9,656 + TDS ₹344 = ₹10,000, Ravi’s true earnings.</p>
 
           <div class="nav">
-            <button class="btn" id="prev" aria-label="Previous step">← Back</button>
+            <button class="btn" id="prev">← Back</button>
             <span class="mono" id="count">1 / {steps.length}</span>
-            <button class="btn primary" id="next" aria-label="Next step">Next →</button>
+            <button class="btn primary" id="next">Next →</button>
           </div>
         </div>
       </div>
@@ -78,7 +88,9 @@ const s0 = steps[0];
   import { steps } from '../data/site';
   const N = steps.length;
   let cur = 0;
+  let quietUntil = 0; // while a button-driven scroll runs, the scroll observer doesn't override it
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const narrow = matchMedia('(max-width: 960px)');
   const inr = (n: number) => '₹' + Math.round(Math.abs(n)).toLocaleString('en-IN');
   const get = (s: (typeof steps)[number], k: string) => k.split('.').reduce((o: any, p) => o[p], s) as number;
   const cells = [...document.querySelectorAll<HTMLElement>('[data-k]')];
@@ -109,36 +121,54 @@ const s0 = steps[0];
     cells.forEach((c) => animate(c, get(s, c.dataset.k!)));
     document.getElementById('lr-label')!.textContent = s.lender.receivable < 0 ? 'Credit note open (Orenda owes it)' : 'Owes Orenda';
     document.querySelectorAll('.track button').forEach((b, n) => {
-      b.setAttribute('aria-selected', String(n === cur));
+      if (n === cur) b.setAttribute('aria-current', 'step');
+      else b.removeAttribute('aria-current');
       b.classList.toggle('done', n < cur);
     });
     document.querySelectorAll('.step').forEach((el, n) => el.classList.toggle('active', n === cur));
+    const text = document.getElementById('step-text')!;
+    text.querySelector('.date')!.textContent = s.date;
+    text.querySelector('h3')!.textContent = s.title;
+    text.querySelector('p')!.textContent = s.body;
+    (text.querySelector('a') as HTMLAnchorElement).href = s.link;
     document.getElementById('count')!.textContent = `${cur + 1} / ${N}`;
     document.getElementById('check')!.classList.toggle('show', cur === N - 1);
+    document.getElementById('sr-status')!.textContent =
+      `Step ${cur + 1} of ${N}, ${s.date}: ${s.title}. Ravi: Orenda owes him ${inr(s.ravi.owed)}, he owes ${inr(s.ravi.owes)}, ` +
+      `cash received ${inr(s.ravi.cash)}, TDS ${inr(s.ravi.tds)}. Acme owes ${inr(s.acme.owes)}. Lender A's TDS held ${inr(s.lender.tdsHeld)}.`;
   };
 
   const goto = (i: number) => {
-    const target = document.getElementById(`step-${Math.max(0, Math.min(N - 1, i))}`);
-    target?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
-    show(i);
+    const n = Math.max(0, Math.min(N - 1, i));
+    show(n);
+    if (narrow.matches) return; // on narrow screens the story is inside the board
+    quietUntil = performance.now() + 1600; // cleared early when the scroll ends
+    document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
   };
 
-  // The step closest to the middle of the screen is the current one.
+  // The step closest to the middle of the screen is the current one (wide screens only).
   const io = new IntersectionObserver(
-    (entries) => entries.forEach((e) => e.isIntersecting && show(Number((e.target as HTMLElement).dataset.step))),
-    { rootMargin: '-45% 0px -45% 0px' },
+    (entries) => {
+      if (narrow.matches || performance.now() < quietUntil) return;
+      entries.forEach((e) => e.isIntersecting && show(Number((e.target as HTMLElement).dataset.step)));
+    },
+    { rootMargin: `-${Math.round(innerHeight * 0.45)}px 0px -${Math.round(innerHeight * 0.45)}px 0px` },
   );
   document.querySelectorAll('.step').forEach((el) => io.observe(el));
+  window.addEventListener('scrollend', () => {
+    if (quietUntil) setTimeout(() => (quietUntil = 0), 50);
+  });
   document.querySelectorAll<HTMLButtonElement>('.track button').forEach((b) => b.addEventListener('click', () => goto(Number(b.dataset.go))));
   document.getElementById('prev')!.addEventListener('click', () => goto(cur - 1));
   document.getElementById('next')!.addEventListener('click', () => goto(cur + 1));
 
-  // ← → step through the loan while this section is on screen.
-  const section = document.getElementById('l1001')!;
-  let inView = false;
-  new IntersectionObserver(([e]) => (inView = e.isIntersecting), { threshold: 0.25 }).observe(section);
+  // ← → step through the loan while the board is on screen.
+  const board = document.querySelector('.board')!;
   window.addEventListener('keydown', (e) => {
-    if (!inView || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+    const r = board.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) return;
     if (e.key === 'ArrowRight') (e.preventDefault(), goto(cur + 1));
     if (e.key === 'ArrowLeft') (e.preventDefault(), goto(cur - 1));
   });
@@ -161,30 +191,41 @@ const s0 = steps[0];
     display: flex;
     flex-direction: column;
     justify-content: center;
-    opacity: 0.28;
-    transition: opacity 0.4s;
+    padding-left: 20px;
+    border-left: 2px solid var(--line);
+    transition: border-color 0.3s;
+  }
+  .step:not(.active) h3,
+  .step:not(.active) p {
+    color: var(--muted);
   }
   .step.active {
-    opacity: 1;
+    border-left-color: var(--accent);
   }
   .date {
     color: var(--accent);
     font-size: 13px;
     letter-spacing: 0.1em;
   }
-  .step h3 {
-    font-size: clamp(34px, 3.6vw, 52px);
+  .step h3,
+  .step-text h3 {
+    font-size: clamp(30px, 3.6vw, 52px);
     line-height: 1.02;
     margin: 10px 0 14px;
   }
-  .step p {
+  .step p,
+  .step-text p {
     color: var(--muted);
     font-size: 18px;
     margin: 0 0 16px;
   }
-  .step a {
+  .step a,
+  .step-text a {
     color: var(--accent);
     font-size: 14px;
+  }
+  .step-text {
+    display: none;
   }
   .pin {
     position: relative;
@@ -225,10 +266,10 @@ const s0 = steps[0];
     transition: background 0.3s;
   }
   .track button.done::before,
-  .track button[aria-selected='true']::before {
+  .track button[aria-current='step']::before {
     background: var(--accent);
   }
-  .track button[aria-selected='true'] {
+  .track button[aria-current='step'] {
     color: var(--fg);
   }
   .parties {
@@ -278,7 +319,7 @@ const s0 = steps[0];
     color: var(--bad);
   }
   dd.zero {
-    color: color-mix(in srgb, var(--muted) 70%, transparent);
+    color: var(--muted);
   }
   dd.changed {
     animation: glow 0.9s ease;
@@ -312,22 +353,31 @@ const s0 = steps[0];
     color: var(--muted);
     font-size: 13px;
   }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   @media (max-width: 960px) {
     .walk {
       grid-template-columns: 1fr;
     }
-    .pin {
-      order: -1;
+    .steps {
+      display: none;
+    }
+    .step-text {
+      display: block;
+      margin-bottom: 18px;
     }
     .board {
-      top: 72px;
-      z-index: 2;
+      position: static;
+      padding: 18px;
     }
-    .steps {
-      padding: 4vh 0 10vh;
-    }
-    .step {
-      min-height: 50vh;
+    .track button span {
+      font-size: 9px;
     }
     .parties {
       grid-template-columns: 1fr;

@@ -8,7 +8,7 @@ rules:
     message: Never grant BYPASSRLS. Staff use their own roles and policies.
     paths:
       include: ['*.sql', 'database/migrations/']
-    pattern-regex: (?i)\bbypassrls\b
+    pattern-regex: (?im)^(?!\s*--)[^\n]*\bbypassrls\b
 
   - id: no-disable-rls
     languages: [generic]
@@ -26,4 +26,12 @@ rules:
       Write it TO app_agent or to a staff role.
     paths:
       include: ['*.sql', 'database/migrations/']
-    pattern-regex: (?is)create\s+policy\s+\w+\s+on\s+\w+(?:(?!\bto\b)[^;])*;
+    pattern-regex: (?is)create\s+policy\s+\w+\s+on\s+(?:\w+\.)?\w+(?:(?!\bto\b)[^;])*;
+
+  - id: policy-to-public
+    languages: [generic]
+    severity: ERROR
+    message: A policy TO PUBLIC applies to every role. Write it TO app_agent or to a staff role.
+    paths:
+      include: ['*.sql', 'database/migrations/']
+    pattern-regex: (?is)create\s+policy\b[^;]*\bto\s+public\b

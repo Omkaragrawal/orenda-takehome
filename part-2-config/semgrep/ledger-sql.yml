@@ -8,7 +8,7 @@ rules:
       A correction is a new row that points at what it corrects.
     paths:
       include: ['*.sql', 'database/migrations/']
-    pattern-regex: (?i)\b(update\s+(payout_event|journal_entry|posting|payout_line_item|audit_log)\b|delete\s+from\s+(payout_event|journal_entry|posting|payout_line_item|audit_log)\b|truncate\s+(table\s+)?(payout_event|journal_entry|posting|payout_line_item|audit_log)\b|grant\s+[\w\s,]*\b(update|delete)\b[\w\s,]*\bon\s+(table\s+)?(payout_event|journal_entry|posting|payout_line_item|audit_log)\b)
+    pattern-regex: (?i)\b(update\s+(?:"?public"?\.)?"?(?:payout_event|journal_entry|posting|payout_line_item|audit_log)"?\b|delete\s+from\s+(?:"?public"?\.)?"?(?:payout_event|journal_entry|posting|payout_line_item|audit_log)"?\b|truncate\s+(table\s+)?(?:"?public"?\.)?"?(?:payout_event|journal_entry|posting|payout_line_item|audit_log)"?\b|grant\s+[\w\s,]*\b(update|delete)\b[\w\s,]*\bon\s+(table\s+)?(?:"?public"?\.)?"?(?:payout_event|journal_entry|posting|payout_line_item|audit_log)"?\b)
 
   - id: no-float-money-column
     languages: [generic]
@@ -16,4 +16,4 @@ rules:
     message: Money columns are bigint paise and rates are numeric(6,4) percentages. No real, double precision or float.
     paths:
       include: ['*.sql', 'database/migrations/']
-    pattern-regex: (?i)(?<![\w-])(real|double\s+precision|float[48]?)(?![\w-])
+    pattern-regex: (?i)\b\w*(paise|amount|rate|pct|percent|tds|gst|commission|fee|price)\w*"?\s+(real|double\s+precision|float[48]?)\b

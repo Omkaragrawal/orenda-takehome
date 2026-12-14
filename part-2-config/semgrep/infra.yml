@@ -3,9 +3,12 @@ rules:
   - id: iam-wildcard-action
     languages: [hcl]
     severity: ERROR
-    message: IAM actions must be listed one by one. No "*" or "service:*".
+    message: IAM actions must be listed one by one. No "*", "service:*" or "service:Get*".
     patterns:
-      - pattern: actions = [..., $A, ...]
+      - pattern-either:
+          - pattern: actions = [..., $A, ...]
+          - pattern: Action = $A
+          - pattern: Action = [..., $A, ...]
       - metavariable-regex:
           metavariable: $A
-          regex: ^"(\*|[a-z0-9-]+:\*)"$
+          regex: ^"(\*|[a-z0-9-]+:[A-Za-z]*\*)"$

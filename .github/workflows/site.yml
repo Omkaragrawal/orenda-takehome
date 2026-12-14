@@ -11,8 +11,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -32,6 +30,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -39,3 +40,18 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    name: Check the live site
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Home, a deep doc page, search and the deck load on the custom domain
+        env:
+          SITE: https://orenda-takehome.omkaragrawal.dev
+        run: |
+          for path in / /docs/part-1/02-database/ /pagefind/pagefind-ui.js /generated/slides.pdf; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 10 --retry-all-errors "$SITE$path")"
+            echo "$path -> $code"
+            [ "$code" = 200 ] || exit 1
+          done

@@ -48,11 +48,11 @@ export const paths = [
 export type MapNode = { id: string; label: string; summary: string; link: string };
 export const layers: { id: string; title: string; note: string; nodes: MapNode[] }[] = [
   { id: 'users', title: 'Who uses it', note: 'One door in: WAF + load balancer', nodes: [
-    { id: 'agents', label: 'Agents, RMs, org admins', summary: 'Apply to up to 5 lenders at once, one timeline per lender. RMs are senior agents who see their team across organisations, read-only.', link: '/docs/part-1/01-architecture/#15-who-uses-what' },
+    { id: 'agents', label: 'Agents, RMs, org admins', summary: 'Apply to up to 5 lenders at once, one timeline per lender. RMs are senior agents who act only on their own applications and their team’s, across organisations.', link: '/docs/part-1/01-architecture/#15-who-uses-what' },
     { id: 'staff', label: 'Ops, product, finance, CXO', summary: 'Back-office consoles. Product rate changes and finance payout batches each need a maker and a different checker.', link: '/docs/part-1/08-security-compliance/#83-roles-and-permissions' },
     { id: 'customers', label: 'Customers', summary: 'Two OTP consents from their own phone: first to Orenda, then per lender, before anything is shared.', link: '/docs/part-1/08-security-compliance/#81-dpdp-and-related-technology-obligations' },
   ] },
-  { id: 'sync', title: 'Synchronous', note: 'A request waits only for our own database', nodes: [
+  { id: 'sync', title: 'Synchronous', note: 'A request waits only for our own database (OTP text is the one direct call)', nodes: [
     { id: 'web', label: 'Next.js app + consoles', summary: 'Bespoke UI only for agents and organisations; back-office consoles use an admin UI framework over the same API.', link: '/docs/part-1/05-tech-stack/' },
     { id: 'api', label: 'AdonisJS modular monolith', summary: 'Eleven modules with enforced boundaries, one database, one deployable. Money needs single-database transactions.', link: '/docs/part-1/01-architecture/#16-why-a-modular-monolith' },
     { id: 'webhook', label: 'Webhook intake', summary: 'Verify, store raw with an outbox row in one transaction, then answer 200. Duplicates are dropped at the door.', link: '/docs/part-1/03-key-flows/#31-a-webhook-arrives-twice-and-out-of-order' },
@@ -95,11 +95,11 @@ export const steps: Step[] = [
     ravi: p(7200, 0, 0, 0), acme: p(2124, 0, 0, 0), lender: { receivable: 0, tdsHeld: 225 }, link: '/docs/part-1/03-key-flows/#34-a-lender-statement-that-doesnt-match-our-records' },
   { date: '12 Feb', title: 'Payout batch', body: 'A second finance user approves. Ravi: ₹7,200 − ₹144 TDS = ₹7,056. Acme: ₹1,800 + ₹324 GST − ₹36 TDS = ₹2,088. TDS is never charged on GST.',
     ravi: p(0, 0, 7056, 144), acme: p(0, 0, 2088, 36), lender: { receivable: 0, tdsHeld: 225 }, link: '/docs/part-1/02-database/#25-explaining-a-payout-months-later' },
-  { date: '20 Mar', title: 'Foreclosed on day 67', body: 'Inside the 90-day window: a credit note to Lender A, and both payees now owe back what they were paid.',
+  { date: '20 Mar', title: 'Foreclosed on day 67', body: 'Inside the 90-day window: a credit note to Lender A, and both payees owe back the gross amount. Ravi owes ₹7,200 (₹7,056 cash + ₹144 TDS); Acme owes ₹2,124 (₹2,088 cash + ₹36 TDS).',
     ravi: p(0, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: -13275, tdsHeld: 225 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
-  { date: '31 Mar', title: 'Financial year ends', body: 'The ₹144 of TDS for 2026-27 is final. Netting can no longer change it, so the April payout uses the year-end fallback.',
-    ravi: p(0, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: -13275, tdsHeld: 225 }, link: '/docs/assumptions/' },
-  { date: '10 Apr', title: 'March statement nets the credit note', body: 'Lender A pays ₹47,200 − ₹13,275, less 2% TDS on its new ₹40,000 (₹800). Ravi’s March loans, ₹10,000, are released.',
+  { date: '31 Mar', title: 'Financial year ends', body: 'Orenda invoices Lender A’s other March loans, ₹40,000 + ₹7,200 GST, so after the credit note it owes ₹33,925. The ₹144 of TDS for 2026-27 is now final; netting can no longer change it, so the April payout uses the year-end fallback.',
+    ravi: p(0, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: 33925, tdsHeld: 225 }, link: '/docs/assumptions/' },
+  { date: '10 Apr', title: 'March statement nets the credit note', body: 'Lender A pays the ₹33,925, less 2% TDS on its new ₹40,000 (₹800), so ₹33,125 arrives. Ravi’s March loans, ₹10,000, are released.',
     ravi: p(10000, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: 0, tdsHeld: 1025 }, link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
   { date: '12 Apr', title: 'Recovered, TDS fallback', body: 'TDS 2% on the full ₹10,000 = ₹200; the ₹7,200 is recovered in full; Ravi gets ₹2,600. Cash ₹9,656 + TDS ₹344 = ₹10,000, his true earnings. Acme’s ₹2,124 nets from its next transfer.',
     ravi: p(0, 0, 9656, 344), acme: p(0, 2124, 2088, 36), lender: { receivable: 0, tdsHeld: 1025 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },

@@ -376,6 +376,6 @@ Talk track (~1 min): Close with the riskiest assumptions and how they're tested 
 | Ops | Agents, applications, timelines | KYC, manual status, payee for TBC, RM moves |
 | Product | Lenders, products, journeys, rules | Rules (maker or checker) |
 | Finance | Receivables, balances, statements | Exceptions, payout batches (maker or checker) |
-| RM (senior agent) | Applications of every agent under them, any org, read-only | Own applications; move an agent below them to another RM |
+| RM (senior agent) | Applications of every agent reporting to them, any org | Own and team applications (not create or delete for others); move an agent below them to another RM |
 | CXO | Everything, read-only | Nothing |
 | Tech / admin | Config and logs, no customer PII | Config; break-glass, time-boxed and logged |

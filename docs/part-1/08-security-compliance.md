@@ -41,26 +41,40 @@ alter table application force row level security;
 create policy tenant_isolation on application to app_agent
   using (organisation_id = nullif(current_setting('app.org_id', true), '')::uuid);
 
--- Agent sessions, wall 2: the actor inside the organisation. RESTRICTIVE, so it is ANDed
--- with wall 1 (permissive policies are ORed, which would let a sub-agent see colleagues' rows).
-create policy actor_scope on application as restrictive to app_agent
-  using (
-    current_setting('app.actor_scope', true) = 'org'            -- org admin
-    or agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
-    or agent_id in (                                             -- org manager: their active team
-      select r.agent_id from agent_organisation_role r
-      where r.manager_agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
-        and r.organisation_id  = nullif(current_setting('app.org_id', true), '')::uuid
-        and r.active_from <= current_date
-        and (r.active_to is null or r.active_to >= current_date))
-    or agent_id in (select rm_team_agents())                     -- RM: their team (read-only, below)
-  );
+-- Agent sessions, wall 2: the actor. RESTRICTIVE, so it is ANDed with wall 1 (permissive policies
+-- are ORed, which would let a sub-agent see colleagues' rows). One policy per command: an RM acts only on
+-- their own applications and their team's (everyone reporting to them), so an RM can view and update a
+-- team member's application but never create or delete one for them.
+-- actor_owns(): an org admin, the agent themselves, or their org manager (active memberships only).
+create policy actor_read   on application as restrictive for select to app_agent
+  using (actor_owns(agent_id) or agent_id in (select rm_team_agents()));
+create policy actor_insert on application as restrictive for insert to app_agent
+  with check (actor_owns(agent_id));
+create policy actor_update on application as restrictive for update to app_agent
+  using (actor_owns(agent_id) or agent_id in (select rm_team_agents()))
+  with check (actor_owns(agent_id) or agent_id in (select rm_team_agents()));
+create policy actor_delete on application as restrictive for delete to app_agent
+  using (actor_owns(agent_id));
 
--- Agent sessions, the RM path: an RM sees the applications of every agent under them, in any
--- organisation, read-only. rm_team_agents() reads agent_hierarchy for app.agent_id; it is a
--- SECURITY DEFINER function, so agent sessions can't read the hierarchy table directly.
-create policy rm_team on application for select to app_agent
+create function actor_owns(row_agent uuid) returns boolean language sql stable as $$
+  select current_setting('app.actor_scope', true) = 'org'
+      or row_agent = nullif(current_setting('app.agent_id', true), '')::uuid
+      or row_agent in (
+        select r.agent_id from agent_organisation_role r
+        where r.manager_agent_id = nullif(current_setting('app.agent_id', true), '')::uuid
+          and r.organisation_id  = nullif(current_setting('app.org_id', true), '')::uuid
+          and r.active_from <= current_date
+          and (r.active_to is null or r.active_to >= current_date))
+$$;
+
+-- Agent sessions, the RM path: an RM can view and update the applications of every agent under them,
+-- in any organisation (their team may span organisations). rm_team_agents() reads agent_hierarchy for
+-- app.agent_id; it is a SECURITY DEFINER function with a fixed search_path, executable only by
+-- app_agent, so agent sessions can't read the hierarchy table directly.
+create policy rm_team_read on application for select to app_agent
   using (agent_id in (select rm_team_agents()));
+create policy rm_team_update on application for update to app_agent
+  using (agent_id in (select rm_team_agents())) with check (agent_id in (select rm_team_agents()));
 
 -- Staff sessions get their own policies, one per staff role.
 create policy ops_read on application for select to role_ops using (true);
@@ -79,8 +93,10 @@ create policy cxo_read on application for select to role_cxo_readonly using (tru
   written `TO app_agent`, so they never apply to staff. Each staff role has its own policies, matching the matrix in
   §8.3. Staff sessions are audited. One pool, many roles, no extra connections.
 - **Two kinds of team.** An org manager's team is inside their organisation, from `agent_organisation_role` (active
-  memberships only), and they can work on it. An RM's team can span organisations, from `agent_hierarchy`, and is
-  read-only: the `rm_team` policy is `for select`, and RMs never see their team's borrower documents or earnings.
+  memberships only), and they can work on it. An RM's team is everyone reporting to them, from `agent_hierarchy`,
+  and can span organisations. An RM acts only on their own applications and their team's: they can view and update
+  a team member's application (and its documents), but not create or delete one for them, and they never see the
+  team's earnings.
 - **Workers** set the context from the job's payload and re-check that the job's records belong to that
   organisation.
 - **Documents** are served through short-lived signed URLs, re-authorised on every click.
@@ -89,14 +105,16 @@ create policy cxo_read on application for select to role_cxo_readonly using (tru
   `organisation_id` is `NOT NULL` everywhere (an independent agent has an organisation of one), so the check always
   runs. PostgreSQL skips a composite foreign key when any of its columns is null.
 - **Tests in CI:** read another organisation's rows (must fail); reuse a pooled connection without setting the
-  context (must see nothing); export a report as org A (must contain only org A).
+  context (must see nothing); export a report as org A (must contain only org A); an RM updates an application of someone
+  outside their team, or deletes a team member's application (must fail); an RM updates a team member's application in
+  another organisation (must succeed).
 
 ## 8.3 Roles and permissions
 
 | Permission | Agent | Org admin | Org manager | RM (senior agent) | Ops | Product | Finance | CXO | Tech/admin |
 |---|---|---|---|---|---|---|---|---|---|
-| Own applications | ✓ | ✓ | ✓ (team) | ✓ own; view (team) | view | — | — | view | — |
-| Borrower documents | own | org | team | own only | while a task needs them | — | — | — | break-glass |
+| Own applications | ✓ | ✓ | ✓ (team) | ✓ own; view and update (team) | view | — | — | view | — |
+| Borrower documents | own | org | team | own, team | while a task needs them | — | — | — | break-glass |
 | Agent KYC decision | — | — | — | — | ✓ | — | — | — | — |
 | Move an agent to a different RM (saved as a new dated record) | — | — | — | agents below them | ✓ | — | — | — | — |
 | Manual lender status, status sheets | — | — | — | — | ✓ | — | — | — | — |

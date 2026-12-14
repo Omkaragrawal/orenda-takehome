@@ -22,9 +22,9 @@ root of the system's repository:
 | [`.github/CODEOWNERS`](../../part-2-config/.github/CODEOWNERS) | The lead must approve changes to the rules, CI and the sensitive modules |
 | [`semgrep/`](../../part-2-config/semgrep/) | Custom rules for this system, each with a test file |
 
-Checked here: the Semgrep rules pass their own tests (11 of 11), a scan of the folder is clean, the gate script's
-unit tests pass (7 of 7), and actionlint finds no errors in the workflows. Not checked: a real run against
-Bedrock, which needs the AWS account and the system repo.
+Checked here: the Semgrep rules pass their own tests (14 of 14), a scan of the folder is clean, the gate script's
+unit tests pass (9 of 9), and actionlint finds no errors in the workflows. Not checked: a real run against
+Bedrock and against a database, which need the AWS account and the system repo.
 
 ## 1. Setup
 
@@ -32,10 +32,10 @@ Bedrock, which needs the AWS account and the system repo.
 |---|---|---|
 | **Tool** | Claude Code GitHub Action (`anthropics/claude-code-action`), pinned to a commit | Reads the codebase like an engineer (callers, tests, docs), posts inline comments, and returns a structured result a script can check |
 | **Model** | Claude on **Amazon Bedrock**, through the **India inference profile** (processing stays in Mumbai and Hyderabad). Three tiers, set in repository variables: the strongest model for sensitive paths, a mid-tier model by default, the cheapest for docs-only PRs | Code stays in India and inside our AWS account, like the rest of the system (A-32). Bedrock doesn't store prompts or train on them. Tiers put the money where the risk is |
-| **Login** | GitHub's OIDC token is exchanged for a short-lived AWS role that may only call Bedrock models | No API key stored anywhere |
-| **Triggers** | PR opened, updated, reopened or marked ready. Drafts are skipped; a new push cancels the run in progress | Every PR is reviewed, and only its latest state |
+| **Login** | GitHub's OIDC token is exchanged for a short-lived AWS role that may only call Bedrock models. The role trusts only this workflow file on `main` (OIDC claim `job_workflow_ref`) | No API key stored anywhere, and an edited copy of the workflow can't get the role |
+| **Triggers** | `pull_request_target`: PR opened, updated, reopened or marked ready. Drafts are skipped; a new push cancels the run in progress | Every PR is reviewed, and only its latest state. This trigger runs the workflow as it is on `main`, so a PR can't change the job that reviews it |
 | **Where it runs** | GitHub-hosted runners, 20-minute limit | Nothing to host |
-| **Context** | `AGENTS.md`, `REVIEW.md`, `MISTAKES.md` and the gate script come **from the base branch**. The reviewer reads the diff (`gh pr diff`), the changed files and their callers, and the Part 1 doc for that area (`docs/part-1/`) | A PR can't rewrite the rules it's judged by. The Part 1 docs are the design the code must follow |
+| **Context** | The workflow, `AGENTS.md`, `REVIEW.md`, `MISTAKES.md`, the Part 1 design docs and the gate script all come **from `main`**: they are the policy. The PR is checked out separately into `pr/` and its diff saved to `review/pr.diff`, as material to read; nothing from it is run. The reviewer reads the changed files and their callers there | A PR can't rewrite the rules or the design it's judged by. A PR that changes the design docs gets that change reviewed, not obeyed |
 
 **Cost control:**
 - Model by tier, and a turn limit by tier (8 for docs, 25 standard, 40 sensitive).
@@ -53,16 +53,19 @@ the first month.
 
 The two workflows, in short (the full files are linked above):
 
-**`ai-review.yml`**, one job:
-1. Check out the PR, then restore the rules and the gate script from the base branch.
-2. Pick the tier from the changed paths and count the changed lines.
-3. Check for an override (§3).
-4. Log in to AWS through OIDC and run the reviewer with:
-   - a tool allowlist: read files, `gh pr diff`, `gh pr view` and the inline-comment tool, nothing else;
-   - a JSON schema for its result: `findings[]` with `rule_id`, `severity`, `path`, `line`, `summary` and
-     `failure_case`, at most 10.
-5. **Gate:** a small script reads the structured result and decides pass or fail. The AI's comments never decide
-   it.
+**`ai-review.yml`**, one job, run from `main`:
+1. Check out `main` (the policy), then the PR into `pr/` (the material).
+2. Save the diff, pick the tier from the changed paths and count the changed lines.
+3. **Privacy preflight:** gitleaks and a PAN / Aadhaar-number pattern check run on the diff. If either finds
+   something, nothing is sent to the model.
+4. Check for an override (§3).
+5. Log in to AWS through OIDC and run the reviewer with:
+   - read-only tools: `Read`, `Grep`, `Glob` and the inline-comment tool. Shell, edits and the web are disallowed,
+     and the permission mode is `default`, so anything not on the list is denied rather than judged;
+   - a JSON schema for its result: `findings[]` with `rule_id` (only the IDs `REVIEW.md` defines), `severity`,
+     `path`, `line`, `summary` and `failure_case`, at most 10.
+6. **Gate:** a small script checks every finding is complete and uses a known rule, then decides pass or fail. A
+   malformed result counts as "not reviewed". The AI's comments never decide it.
 
 **`ci-gates.yml`**, the machine checks. Each job is a required check:
 
@@ -70,8 +73,8 @@ The two workflows, in short (the full files are linked above):
 |---|---|
 | Lint, types, tests | Lint or type errors, failing tests, including the tenant-isolation suite; high-severity dependency advisories |
 | Parser and document worker | Failing Python tests |
-| Semgrep | Floats in money code; `UPDATE` or `DELETE` on the ledger; personal data in logs or `console.*`; `BYPASSRLS`, row-level security switched off, or a policy without a role; IAM wildcard actions. The rules' own tests run first |
-| Migration safety and RLS | Squawk on the SQL of the PR's new migrations only (locks, unsafe changes); the RLS check on the migrated database; a rollback that fails |
+| Semgrep (rules from `main`) | Floats in money code (TypeScript and Python); `UPDATE` or `DELETE` on the ledger; personal data in logs (TypeScript and Python) or `console.*`; `BYPASSRLS`, row-level security switched off, a policy without a role or `TO PUBLIC`; IAM wildcard actions. The rules' own tests run first. These are pattern checks: they catch the common forms, and the AI review and code owners cover the rest |
+| Migration safety and RLS | Squawk on the SQL of the PR's new migrations only (locks, unsafe changes); the RLS check from `main` on the migrated database (every table classified, tenant tables forced and policed, no `PUBLIC` or always-true agent policies); the PR's own migrations failing to roll back |
 | Secrets | gitleaks on the PR's commits |
 
 **Repository settings:**
@@ -88,7 +91,7 @@ The two workflows, in short (the full files are linked above):
 
 | Tier | Paths | Can the AI block? |
 |---|---|---|
-| Sensitive | money, payouts, reconciliation, commission rules, customers, applications, identity, platform (transaction helper, outbox, audit), migrations, the Python services | Yes, for `B-` rules |
+| Sensitive | money, payouts, reconciliation, commission rules, customers, applications, identity, organisations (including RM moves), lender integration (webhooks), reporting, platform (transaction helper, outbox, audit), migrations, the Python services, `infra/` | Yes, for `B-` rules |
 | Standard | all other code | No, advice only |
 | Docs | only Markdown and `docs/` | No |
 
@@ -100,7 +103,7 @@ A PR that touches any sensitive path is sensitive as a whole.
 |---|---|
 | Machine checks | Always, on any path (table above) |
 | AI reviewer | Only on a sensitive PR, only for a finding with a `B-` rule ID marked `blocking`, and only when it's sure. The gate script enforces this, whatever the comment says |
-| AI reviewer, didn't run | A sensitive PR that couldn't be reviewed fails: reviewer error, diff too big, or a fork's PR (which the action skips). On other tiers it passes with a warning |
+| AI reviewer, didn't run | A sensitive PR that couldn't be reviewed fails: reviewer error, a malformed result, diff too big, or the privacy preflight stopping it. On other tiers it passes with a warning |
 
 **The rules that can block come from Part 1** ([REVIEW.md §3](../../part-2-config/REVIEW.md)):
 
@@ -116,7 +119,7 @@ A PR that touches any sensitive path is sensitive as a whole.
 | B-08 | No personal data in logs, errors, the audit log, Kafka messages or AI prompts |
 | B-09 | Live consent before sharing with a lender; documents shared only once clean and masked |
 | B-10 | Migrations safe on live tables; no float money columns |
-| B-11 | Webhooks stored before the 200; no external calls inside a request; events only through the outbox; idempotent consumers |
+| B-11 | Webhooks stored before the 200; no external calls inside a request (the one named exception is the OTP text message); events only through the outbox; idempotent consumers |
 | B-12 | TDS, GST and lender rates come from configuration, never code |
 
 **Advice only:** missing tests for new logic, module boundary breaks, a module `README.md` not updated, N+1
@@ -127,8 +130,12 @@ database check. Those block on every path. The AI covers what a pattern can't se
 skips cash allocation, or an object read without an ownership check.
 
 **Overrides:** when the reviewer blocks wrongly, someone in `AI_REVIEW_OVERRIDERS` adds the `ai-override` label,
-writes `ai-override: <reason>` in a comment, and re-runs the job. The gate checks who added the label and that they
-wrote the reason, then logs both. Anyone else's label is ignored. Every override is counted (§5).
+writes `ai-override <first 7 characters of the head commit>: <reason>` in a comment, and re-runs the job. The gate
+checks who added the label and that their reason names the current commit, then logs both. Anyone else's label is
+ignored, and a new push needs a new override. Every override is counted (§5).
+
+**Code owners:** where `CODEOWNERS` says "the lead", only the lead is listed, because GitHub accepts an approval
+from any one listed owner.
 
 ## 4. Guardrails
 
@@ -136,8 +143,8 @@ wrote the reason, then logs both. Anyone else's label is ignored. Every override
 
 | May | May not |
 |---|---|
-| Read the checked-out code and docs | Push, approve, merge, label or close |
-| Run `gh pr diff` and `gh pr view` | Run project code, package managers or tests |
+| Read the policy, the saved diff and the PR's files | Push, approve, merge, label or close |
+| Search them (`Grep`, `Glob`) | Run any command: no shell at all, so no project code, package managers or tests |
 | Post inline comments | Reach the internet, other repos or AWS beyond Bedrock |
 | Return a structured result | Decide the check: the gate script does |
 
@@ -152,21 +159,23 @@ can only call Bedrock models.
 **Protecting borrower data:**
 - **The repo holds no borrower data.** Test fixtures are synthetic (`AGENTS.md`), and the PII Semgrep rules and
   gitleaks run on every PR.
+- **A preflight runs before the model sees anything.** gitleaks and a PAN / Aadhaar-number pattern check run on
+  the diff first; a hit means the AI review is skipped (and fails on sensitive paths). This lowers the risk of a
+  mistakenly committed real record reaching the model; it doesn't remove it, which is why fixtures must be synthetic.
 - **Only code goes to the model,** inside our AWS account, processed in India.
 - **The prompt never contains data from production.** The reviewer reads the repository only.
 
 **Stopping PR content from steering the reviewer:**
-1. **The rules come from the base branch.** `AGENTS.md`, `REVIEW.md`, `MISTAKES.md` and the gate script are restored
-   from `main` before the review, so a PR that edits them is judged by the old versions. Changes to them, and to
-   `.github/`, need the lead's approval through `CODEOWNERS`. (A PR's edit to the workflow file itself runs on
-   that PR, so code-owner review of `.github/` is what stops it from merging.)
+1. **Everything that judges the PR comes from `main`.** With `pull_request_target`, the workflow, the rules, the
+   design docs and the gate script are `main`'s versions, so a PR that edits them is judged by the old ones, and
+   its edits only take effect after the lead approves them through `CODEOWNERS`. The PR's own `.claude/` settings or
+   `CLAUDE.md` live in `pr/` and are never loaded.
 2. **PR text is data.** The title, description, commits, code comments and strings are named as data in the prompt
    and in `REVIEW.md §4`. Text that tries to instruct the reviewer is reported as `A-07`.
-3. **The worst an injection can do is limited.** The tool allowlist means it can at most produce wrong comments or
-   a wrong structured result. A wrong "no findings" on a sensitive PR still leaves the machine checks and the code
+3. **The worst an injection can do is limited.** With no shell and only read tools, it can at most produce wrong
+   comments or a wrong structured result. A wrong "no findings" on a sensitive PR still leaves the machine checks and the code
    owner's review.
-4. **Forks aren't reviewed by the AI.** The action skips them, so the gate fails them on sensitive paths and a human
-   reviews. This is a private repository; outside contributions aren't expected.
+4. **No forks.** The repository is private and has no forks, so every PR comes from the team's own branches.
 5. **Bots can't trigger it.** The action refuses bot-triggered runs unless they're listed, and none are.
 
 ## 5. Measuring whether it works

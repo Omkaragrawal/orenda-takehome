@@ -20,7 +20,8 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b0b0f'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='%23f5a524' font-family='Georgia'>₹</text></svg>" />
     <script is:inline>
       // Set the theme before first paint, so there's no flash.
-      const saved = localStorage.getItem('theme');
+      let saved = null;
+      try { saved = localStorage.getItem('theme'); } catch {}
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     </script>
   </head>
@@ -80,17 +81,20 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
       document.getElementById('theme-toggle')?.addEventListener('click', () => {
         const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
         root.dataset.theme = next;
-        localStorage.setItem('theme', next);
+        try {
+          localStorage.setItem('theme', next);
+        } catch {}
         window.dispatchEvent(new CustomEvent('themechange', { detail: next }));
       });
 
       // Search: Pagefind's UI, loaded on first open. The index exists only in the built site.
       const dialog = document.getElementById('search') as HTMLDialogElement;
-      let loaded = false;
+      let state: 'idle' | 'loading' | 'ready' = 'idle';
       async function openSearch() {
-        dialog.showModal();
-        if (loaded) return dialog.querySelector('input')?.focus();
-        loaded = true;
+        if (!dialog.open) dialog.showModal();
+        if (state === 'ready') return dialog.querySelector('input')?.focus();
+        if (state === 'loading') return;
+        state = 'loading';
         const css = document.createElement('link');
         css.rel = 'stylesheet';
         css.href = '/pagefind/pagefind-ui.css';
@@ -101,9 +105,12 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
           document.getElementById('search-ui')!.innerHTML = '';
           // @ts-ignore - provided by the Pagefind script
           new PagefindUI({ element: '#search-ui', showSubResults: true, showImages: false, resetStyles: false });
+          state = 'ready';
           setTimeout(() => dialog.querySelector('input')?.focus(), 50);
         };
         s.onerror = () => {
+          state = 'idle'; // allow a retry next time
+          s.remove();
           document.getElementById('search-ui')!.innerHTML = '<p class="search-hint">Search works on the built site (npm run build).</p>';
         };
         document.head.append(s);
@@ -268,8 +275,20 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
         --pagefind-ui-font: 'Inter Variable', sans-serif;
       }
       @media (max-width: 860px) {
+        .bar {
+          flex-wrap: wrap;
+          height: auto;
+          padding-top: 12px;
+          gap: 10px 16px;
+        }
         .links {
-          display: none;
+          order: 3;
+          width: 100%;
+          margin-left: 0;
+          overflow-x: auto;
+          padding-bottom: 10px;
+          gap: 18px;
+          white-space: nowrap;
         }
         .tools {
           margin-left: auto;

@@ -29,9 +29,9 @@
   --muted: #5d5c66;
   --line: rgba(0, 0, 0, 0.09);
   --line-2: rgba(0, 0, 0, 0.18);
-  --accent: #b86e00;
+  --accent: #8f5400;
   --accent-ink: #fffaf0;
-  --accent-soft: rgba(184, 110, 0, 0.1);
+  --accent-soft: rgba(143, 84, 0, 0.1);
   --good: #13824a;
   --bad: #c2362a;
   --shadow: 0 30px 70px -35px rgba(40, 30, 10, 0.35);

@@ -37,10 +37,11 @@ import { layers, REPO } from '../data/site';
 <script>
   import { layers } from '../data/site';
   const canvas = document.getElementById('hero-canvas') as HTMLCanvasElement;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const buttons = [...document.querySelectorAll<HTMLButtonElement>('.legend button')];
   const goTo = (i: number) => {
     window.dispatchEvent(new CustomEvent('map:layer', { detail: layers[i].id }));
-    document.getElementById('map')?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('map')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
   };
   const mark = (i: number | null) => buttons.forEach((b, n) => b.classList.toggle('on', n === i));
   buttons.forEach((b, i) => b.addEventListener('click', () => goTo(i)));
@@ -58,8 +59,11 @@ import { layers, REPO } from '../data/site';
     api.setTheme(document.documentElement.dataset.theme === 'dark');
     window.addEventListener('themechange', (e) => api.setTheme((e as CustomEvent).detail === 'dark'));
   };
-  if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
-  else setTimeout(start, 300);
+  // With reduced motion, the still CSS layers stay and Three.js is never downloaded.
+  if (!reduced) {
+    if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1200 });
+    else setTimeout(start, 300);
+  }
 </script>
 
 <style>

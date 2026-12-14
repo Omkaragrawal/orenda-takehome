@@ -27,11 +27,12 @@ import BriefDeck from '../components/BriefDeck.astro';
     return idx;
   };
   window.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement;
-    if (t.closest('input, textarea, dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
-    const go = (i: number) => sections[Math.max(0, Math.min(sections.length - 1, i))]?.scrollIntoView({ behavior: 'smooth' });
+    const t = e.target instanceof Element ? e.target : null;
+    if (t?.closest('input, textarea, select') || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const behavior: ScrollBehavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const go = (i: number) => sections[Math.max(0, Math.min(sections.length - 1, i))]?.scrollIntoView({ behavior });
     if (e.key === 'ArrowDown' || e.key === 'PageDown') (e.preventDefault(), go(current() + 1));
     if (e.key === 'ArrowUp' || e.key === 'PageUp') (e.preventDefault(), go(current() - 1));
-    if (e.key === 'Escape') document.getElementById('map')?.scrollIntoView({ behavior: 'smooth' });
+    if (e.key === 'Escape') document.getElementById('map')?.scrollIntoView({ behavior });
   });
 </script>

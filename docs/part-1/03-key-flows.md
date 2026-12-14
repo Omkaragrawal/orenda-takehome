@@ -110,7 +110,9 @@ sequenceDiagram
    delta events.
 7. **Days late is the same case.** Ops-entered statuses take the same path, with `source = ops`.
 8. **Agents are notified only on applied changes.** Ignored events stay visible on the ops timeline.
-9. **Failures:** a message that keeps failing moves to a retry topic and then a dead-letter topic. Ops can replay it from the console,
+9. **Failures:** a message that keeps failing moves to a retry topic and then a dead-letter topic. While a message
+   for a loan is in retry, later messages for the same loan wait behind it, so a foreclosure can't overtake its
+   disbursal. Ops can replay it from the console,
    which is safe because of rule 3.
 
 ---
@@ -137,7 +139,7 @@ sequenceDiagram
     Q-->>R: Reprice (rule, Acme, Jan)
     R->>DB: Lock the agent_slab_state row, bump reprice_seq
     loop Every Acme disbursal in January
-        R->>DB: target = net disbursed x 2.2%, rounded to the paisa
+        R->>DB: target = org total at 2.2%, minus each sub-agent's own share, rounded to the paisa
         R->>DB: booked = sum of expected + slab_adjusted for this loan and beneficiary
         R->>DB: post slab_adjusted = target minus booked (skip if zero)
     end
@@ -145,7 +147,9 @@ sequenceDiagram
 ```
 
 **For L-1001:** the organisation total goes from 2% (₹9,000) to 2.2% (₹9,900), so +₹900. Ravi's share is his
-own flat 1.6% (₹7,200), so the whole +₹900 is Acme's. Acme's share rises from ₹1,800 to ₹2,700.
+own flat 1.6% (₹7,200), so the whole +₹900 is Acme's: ₹9,900 − ₹7,200 = ₹2,700, up from ₹1,800. This slab case is
+illustrative and separate from the worked ledger in [§2.6](02-database.md#26-worked-loan-l-1001-in-the-ledger), which uses
+the flat 2%.
 
 **Why this is simple here:** agents are paid only after the lender pays (A-02). The lender pays for January loans in
 February, so on 28 Jan nothing has been paid and no money has to come back from anyone. Only expected amounts change.
@@ -228,11 +232,13 @@ sequenceDiagram
 1. **What happens depends on how far the money got:**
    - not yet released: the expected amount is cancelled, a memo with no money;
    - released but not paid: the payable is reversed with a journal entry;
-   - paid: the amount becomes a `recovery_receivable` for that payee.
+   - paid: the amount becomes a `recovery_receivable` for that payee;
+   - in a payout batch whose bank outcome isn't known yet: the clawback waits until the transfer settles or fails,
+     then follows one of the paths above, so a payable is never reversed while the bank may still pay it.
 2. **Recovery is netted** from the payee's next transfers. Within one financial year, TDS is worked out on the amount
    due after netting, so the payee's TDS stays at exactly the configured % of what they truly earned. Had this
    clawback been netted in the same year, Ravi would have ₹2,800 due, TDS ₹56 and ₹2,744 transferred. Across a year
-   end, the fallback above applies (A-10). A transfer is never negative: anything left carries forward.
+   end, the fallback above applies (A-10). A transfer is never negative: anything left carries forward, and each partial recovery is its own `recovered` event.
 3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, two events in one journal
    entry move the debt to the organisation: `recovery_transferred_out` on the sub-agent and `recovery_transferred_in`
    on the organisation (A-09). For an organisation paid `org_only`, the organisation owes it from the
@@ -297,7 +303,9 @@ bank receipt.
 | cash short or long | Bank receipt differs from the statement total | Lines are funded in order of match, and the rest is held until the cash arrives |
 
 **The rules:**
-1. **Only matched, funded loans are released (A-02).** One disputed loan never blocks the other 179.
+1. **Only matched, funded loans are released (A-02).** One disputed loan never blocks the other 179. A matched
+   credit-note line counts towards funding: the bank receipt plus the credit notes it nets must cover the positive
+   lines it pays. The lender's TDS is parsed per line, so a TDS-only gap is told apart from a short payment.
 2. **Every difference goes to a person, even 1 paisa (A-13).**
    - Differences of ₹1 or less are grouped so finance can approve them in one click, and the approval is logged on
      each line.

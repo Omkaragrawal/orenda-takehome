@@ -34,6 +34,7 @@ const first = layers[2].nodes[0]; // the ledger
       </div>
 
       <aside class="panel" aria-live="polite">
+        <button class="btn trace" id="trace" type="button">▶ Trace one loan through the system</button>
         <p class="eyebrow" id="p-layer">{layers[2].title}</p>
         <h3 class="serif" id="p-label">{first.label}</h3>
         <p id="p-summary">{first.summary}</p>
@@ -58,7 +59,33 @@ const first = layers[2].nodes[0]; // the ledger
     void (panel as HTMLElement).offsetWidth;
     panel.classList.add('pulse');
   };
-  nodes.forEach((n) => n.addEventListener('click', () => select(n)));
+  nodes.forEach((n) =>
+    n.addEventListener('click', () => {
+      select(n);
+      // On narrow screens the detail panel sits below every layer, so bring it into view.
+      if (matchMedia('(max-width: 960px)').matches) {
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.querySelector('.panel')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+      }
+    }),
+  );
+  // One end-to-end path: the disbursal webhook to the agent's bank account.
+  const path = ['webhook', 'kafka', 'ledger', 'recon', 'clawback', 'bank'];
+  let tracing = 0;
+  document.getElementById('trace')?.addEventListener('click', () => {
+    const run = ++tracing;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    nodes.forEach((n) => n.classList.remove('traced'));
+    path.forEach((id, i) =>
+      setTimeout(() => {
+        if (run !== tracing) return;
+        const n = nodes.find((x) => x.dataset.id === id);
+        if (!n) return;
+        n.classList.add('traced');
+        select(n);
+      }, reduced ? 0 : i * 1400),
+    );
+  });
   window.addEventListener('map:layer', (e) => {
     const id = (e as CustomEvent).detail as string;
     const n = nodes.find((x) => x.dataset.layer === id);
@@ -132,6 +159,15 @@ const first = layers[2].nodes[0]; // the ledger
   .node:hover {
     transform: translateY(-2px);
     border-color: var(--accent);
+  }
+  .node.traced {
+    box-shadow: 0 0 0 2px var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .trace {
+    width: 100%;
+    justify-content: center;
+    margin-bottom: 22px;
   }
   .node[aria-pressed='true'] {
     background: var(--accent);

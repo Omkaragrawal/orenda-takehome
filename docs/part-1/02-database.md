@@ -12,8 +12,8 @@ float. Every calculated amount (base × rate ÷ 100) is rounded half-up to the p
   sub-agent. An independent agent gets an **organisation of one** (`kind = individual`) with themselves as admin, so
   every tenant row has an organisation.
 - **RM (relationship manager):** a senior agent who brings in and looks after other agents, in any organisation.
-  An RM is the same `agent` record with the `rm` role, and may sell loans too. RMs can see their team's applications
-  but earn nothing on them. An RM's own manager is also an agent.
+  An RM is the same `agent` record with the `rm` role, and may sell loans too. RMs act only on their own applications
+  and their team's (everyone reporting to them, in any organisation), and earn nothing on the team's loans. An RM's own manager is also an agent.
 - **Payee:** whoever receives a payout, either an organisation or an agent. This is a role, not a table.
 - **Customer:** the borrower.
 - **Journey:** a lender product's variant (for example "10 Sec" or "Prime-OD"). Rates are set per lender + product +
@@ -240,6 +240,7 @@ erDiagram
     }
     agent_slab_state {
         uuid agent_rate_rule_id FK
+        text scope_key "the journey, product or lender the volume covers"
         uuid organisation_id FK "beneficiary: org total"
         uuid agent_id FK "or beneficiary: agent share"
         text month "IST calendar month"
@@ -249,6 +250,7 @@ erDiagram
     }
     lender_slab_state {
         uuid lender_rate_rule_id FK
+        text scope_key "the journey, product or lender the volume covers"
         text month "IST calendar month"
         bigint volume_paise "Orenda's volume with the lender"
         uuid current_slab_id FK
@@ -256,6 +258,7 @@ erDiagram
     }
     payout_event {
         uuid id PK
+        uuid application_lender_id FK "the loan, the same across disbursal versions"
         uuid disbursal_id FK
         text party "lender, organisation, agent"
         uuid organisation_id FK "tenant; the payee when party is organisation"
@@ -322,7 +325,7 @@ erDiagram
 ### People, organisations and access
 | Table | Key fields | Notes |
 |---|---|---|
-| `mobile` | encrypted number, `number_hmac` (UNIQUE: HMAC-SHA256 with a secret key held in AWS Secrets Manager, with a key version for rotation), `verified_at` | One row per phone number. Used by app users (agents, staff) and customers. Lets the system see at once when a customer's number is an agent's number. |
+| `mobile` | encrypted number, `number_hmac` (UNIQUE: HMAC-SHA256 with a secret key held in AWS Secrets Manager, with a key version for rotation), `verified_at` | One row per phone number. Used by app users (agents, staff) and customers. Lets the system see at once when a customer's number is an agent's number. Unique per key version. During a key rotation, lookups try both versions while rows are re-keyed in the background, then the old key is retired. |
 | `app_user` | `mobile_id`, email, kind (agent or staff), `sso_subject` | Agents log in with OTP. Staff log in with SSO through Orenda's identity provider. |
 | `otp` | `mobile_id`, purpose (login, consent), `code_hash`, `expires_at`, attempts | Our own OTP: hashed, short expiry, limited attempts per mobile and per IP. |
 | `organisation` | `kind` (agency, individual), name, `pan_enc`, `gstin`, `gst_registered`, `payout_mode`, `sub_agent_earnings_visible`, status | An agency's own details. Can't go live without its admin agent and its KYC. An `individual` organisation is an independent agent's organisation of one: it has exactly that one agent, no PAN, GST, payout mode or bank account of its own, goes live on its agent's KYC, and the agent is paid directly under their own PAN (the payee is always that agent). |
@@ -331,7 +334,7 @@ erDiagram
 | `kyc_check` | organisation or agent, PAN check, Aadhaar-based check reference (masked), penny-drop result, reviewer, decided_at | Only results and references, never the full Aadhaar number. |
 | `bank_account` | organisation or agent (exactly one), encrypted account, IFSC, penny-drop result, `active_from` (after a 48-hour cooling-off) | A change creates a new row. A payout line points to the exact row it was approved with. |
 | `agent_manager_assignment` (+ history by dates) | agent, `sourcing_manager_agent_id`, `current_manager_agent_id`, active dates | The RM hierarchy, made of agents. Which RM brought the agent in and who looks after them now; the RM's own manager is the RM's row here. One active row per agent. An agent can be moved to a different RM by **any RM above them in the hierarchy, or by ops**; each move ends the current row and adds a new dated one, with who made it, so the history is never edited. A trigger rejects a change that would make an agent their own manager, directly or further up. |
-| `agent_hierarchy` | `ancestor_agent_id`, `descendant_agent_id`, `depth` | Everyone under each RM, at any depth, kept up to date in the same transaction as an assignment change. It lets row-level security answer "is this agent in my team?" with one indexed lookup. |
+| `agent_hierarchy` | `ancestor_agent_id`, `descendant_agent_id`, `depth` | Everyone under each RM, at any depth, kept up to date in the same transaction as an assignment change. It lets row-level security answer "is this agent in my team?" with one indexed lookup. Every move takes one lock on the hierarchy, so two moves can't race into a cycle. |
 | `role`, `permission`, `user_role` | role → permission, user → role with an optional scope | Matrix in [08-security-compliance.md](08-security-compliance.md). |
 
 **Upgrading an agent to an organisation:**
@@ -368,7 +371,7 @@ erDiagram
 |---|---|---|
 | `lender_rate_rule` + `lender_rate_slab` | journey, version, effective dates, slabs, `shortfall_policy` | What the lender pays Orenda (the lender-product commission rate log). The shortfall policy decides who bears an accepted lender shortfall (A-16). |
 | `agent_rate_rule` + `agent_rate_slab` | journey, scope, version, effective dates, slabs | What Orenda pays out (the agent commission rate log). |
-| `lender_slab_state`, `agent_slab_state` | rule, beneficiary (agent side only), IST month, volume, current slab, `reprice_seq` | Only for rules with slabs switched on. Separate tables so each has a real foreign key to its rule. Volume is counted over the rule's `slab_scope`: the journey, the whole product, or everything with that lender. Locked while repricing; `reprice_seq` goes up on every reprice and is part of the retry-safety key. |
+| `lender_slab_state`, `agent_slab_state` | rule, beneficiary (agent side only), IST month, volume, current slab, `reprice_seq` | Only for rules with slabs switched on. Separate tables so each has a real foreign key to its rule. Volume is counted over the rule's `slab_scope`: the journey, the whole product, or everything with that lender. Locked while repricing; `reprice_seq` goes up on every reprice and is part of the retry-safety key. One row per scope, beneficiary and month (`scope_key`), so two rules over the same product share one volume count. |
 | `payout_event` | see diagram | **Append-only money history** (the application-payout log). Amounts are signed deltas. A correction is a new row pointing at what it corrects. |
 | `application_payout_summary` | table kept in step with the events (§2.7) | What finance reads. Only the money module writes to it, in the same transaction as each event. |
 | `ledger_account` | `account_type`, `entity_type` (lender, organisation, agent), `entity_id` | One account per lender and per payee (sub-ledgers). |
@@ -424,12 +427,12 @@ Ledger account types: `lender_receivable`, `commission_revenue`, `commission_exp
 | No lender gets the same application twice; at most 5 lenders | UNIQUE(`application_id`, `lender_id`) on `application_lender`. The count check runs under a row lock on the application. |
 | Every journal entry balances | A `DEFERRABLE INITIALLY DEFERRED` constraint trigger checks `sum(amount_paise) = 0` per entry at commit. A plain CHECK can't span rows. |
 | Money history is never edited | No UPDATE or DELETE grants on `payout_event`, `journal_entry`, `posting`, `payout_line_item`, `audit_log`; a trigger rejects them too. |
-| A payout event is paid once | UNIQUE(`payout_event_id`) on `payout_line_item`. UNIQUE `idempotency_key` on events, journal entries and payout lines (e.g. `release:{disbursal}:{payee}:{lender_rule_v}:{agent_rule_v}`). |
+| A payout event is paid once | UNIQUE(`payout_event_id`) on `payout_line_item`. UNIQUE `idempotency_key` on events, journal entries and payout lines (e.g. `release:{disbursal}:{payee}:{lender_rule_v}:{agent_rule_v}`). A recovery taken across several payouts is several `recovered` events, one per payout line item, each capped at what is still owed, under a lock on that payee's recovery account. |
 | Cash can't be allocated twice | A trigger keeps `sum(receipt_allocation.amount) ≤ bank_receipt.amount`. |
 | A rate goes live only after a second person approves it | CHECK `approved_by <> created_by`. Approved versions of the same rule can't overlap in time (`EXCLUDE USING gist` on the effective date range). |
-| A bank account or payee is exactly one of organisation or agent | CHECK `num_nonnulls(organisation_id, agent_id) = 1` on `bank_account`, plus a CHECK matching `party` on `payout_line`. |
+| A bank account or payee is exactly one of organisation or agent | CHECK `num_nonnulls(organisation_id, agent_id) = 1` on `bank_account`. On `payout_event` and `payout_line`, `organisation_id` is always the tenant (never null) and `agent_id` is set exactly when `party = 'agent'`. |
 | An organisation always has an admin | Registration creates the organisation and its admin role in one transaction. A trigger blocks ending the last active admin role. |
-| An organisation of one stays consistent | CHECK: `kind = 'agency'` requires `pan_enc` and `payout_mode`; `kind = 'individual'` requires `pan_enc`, `gstin` and `payout_mode` to be null. Triggers: an individual organisation has exactly one active membership (its admin) and no `bank_account` rows, and an `organisation`-scope agent rate rule can't point at one (product sets an `agent` override instead). |
+| An organisation of one stays consistent | CHECK: `kind = 'agency'` requires `pan_enc` and `payout_mode`; `kind = 'individual'` requires `pan_enc`, `gstin` and `payout_mode` to be null. Triggers: an individual organisation has exactly one active membership (its admin) and no `bank_account` rows, and an `organisation`-scope agent rate rule can't point at one (product sets an `agent` override instead). It stores `sole_agent_id`, which never changes; its membership and payouts must match it. |
 | Every tenant row has an organisation | `organisation_id NOT NULL` on every tenant table. An independent agent has an organisation of one, so there's no null case. |
 | Rows of one organisation can't point at another's | Composite foreign keys such as `(customer_id, organisation_id)` → `customer(id, organisation_id)`. They always apply because `organisation_id` is never null (PostgreSQL skips a composite foreign key check when any of its columns is null). |
 | Each organisation sees only its own data | Row-level security (see 08). |
@@ -501,15 +504,16 @@ Each row sums to zero. Where it ends:
   misreported. Acme is liable for its sub-agents (A-09). TDS already deposited for Ravi stays as it is (the fallback
   in A-10).
 - **If the foreclosure had come before payout** (released but unpaid), the clawback reverses row 4 instead: Dr
-  payee_payable, Cr commission_expense. If it had come before release, it's a memo that cancels the expected amount,
-  and nothing was ever posted.
+  payee_payable, Cr commission_expense. If it had come before release, it's a memo `expected` event with the negative
+  amount, so the expected total goes back to zero, and nothing was ever posted.
 
 Row 1 posts nothing on purpose. An agent's commission is only expected until the lender's payment is matched. Then
 it's released and owed, and TDS is deducted when it's transferred (A-02, A-10).
 
 ## 2.7 The payout summary
 
-Finance reads `application_payout_summary`, **one row per disbursal per payee**. It's a table, not a live view. The
+Finance reads `application_payout_summary`, **one row per loan (application-lender) per payee**, so a corrected
+disbursal version adds to the same row. It's a table, not a live view. The
 money module updates it in the same transaction as every payout event, so reads stay fast at any volume and it can
 never drift from the events. It can be rebuilt from the events at any time with this query:
 
@@ -517,7 +521,7 @@ never drift from the events. It can be rebuilt from the events at any time with 
 -- tds_paise is set only on 'paid' and 'recovered' events, and gst_paise only on
 -- 'released' and 'clawback' events (CHECK constraints), so no amount is counted twice.
 with ev as (
-  select disbursal_id, party, organisation_id, agent_id,
+  select application_lender_id, party, organisation_id, agent_id,
     sum(amount_paise) filter (where event_type in ('expected', 'slab_adjusted')) as expected_paise,
     sum(amount_paise) filter (where event_type = 'released')                    as released_commission_paise,
     sum(gst_paise)    filter (where event_type = 'released')                    as released_gst_paise,
@@ -529,27 +533,27 @@ with ev as (
                        'recovery_transferred_out', 'recovery_transferred_in'))  as recovery_movement_paise
   from payout_event
   where party <> 'lender'
-  group by disbursal_id, party, organisation_id, agent_id
+  group by application_lender_id, party, organisation_id, agent_id
 ),
 bal as (  -- balances from the ledger: postings are tagged with their event, and each event has one payee
-  select e.disbursal_id, e.party, e.organisation_id, e.agent_id,
+  select e.application_lender_id, e.party, e.organisation_id, e.agent_id,
     -sum(p.amount_paise) filter (where a.account_type = 'payee_payable')       as owed_to_payee_paise,
      sum(p.amount_paise) filter (where a.account_type = 'recovery_receivable') as owed_by_payee_paise
   from payout_event e
   join posting p        on p.payout_event_id = e.id
   join ledger_account a on a.id = p.ledger_account_id
   where e.party <> 'lender'
-  group by e.disbursal_id, e.party, e.organisation_id, e.agent_id
+  group by e.application_lender_id, e.party, e.organisation_id, e.agent_id
 )
 select ev.*,
   coalesce(bal.owed_to_payee_paise, 0) as owed_to_payee_paise,
   coalesce(bal.owed_by_payee_paise, 0) as owed_by_payee_paise,
   exists (select 1 from payout_event l
-          where l.disbursal_id = ev.disbursal_id
+          where l.application_lender_id = ev.application_lender_id
             and l.party = 'lender' and l.event_type = 'lender_received') as lender_paid
 from ev
 left join bal
-  on  bal.disbursal_id = ev.disbursal_id and bal.party = ev.party
+  on  bal.application_lender_id = ev.application_lender_id and bal.party = ev.party
   and bal.organisation_id = ev.organisation_id          -- never null (organisation of one)
   and bal.agent_id is not distinct from ev.agent_id;    -- null when the payee is the organisation
 ```

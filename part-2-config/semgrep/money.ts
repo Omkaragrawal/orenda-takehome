@@ -20,3 +20,9 @@ const f = money.percentOf(netDisbursedPaise, '2.5000')
 const g = Number(process.env.PORT)
 // ok: money-float-literal
 const h = 1.5 * 60
+// ruleid: money-float-conversion
+const i = parseInt(line.commission, 10)
+// ruleid: money-float-conversion
+const j = Math.floor(commissionPaise / 3)
+// ok: money-float-conversion
+const k = Number(line.amount_paise_count)

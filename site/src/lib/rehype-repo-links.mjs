@@ -2,11 +2,14 @@
 //   docs/**/x.md#anchor  -> /docs/<id>/#anchor   (a page on this site)
 //   anything else in repo -> the file on GitHub   (part-2-config, deck, README…)
 //   external links        -> open in a new tab
+import { statSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const GITHUB = 'https://github.com/Omkaragrawal/orenda-takehome';
+// Links to repo files point at the commit the site was built from, so they match what the page shows.
+const REF = process.env.GITHUB_SHA || 'main';
 
 /** Site URL for a repo-relative path, or null if it isn't a markdown doc. */
 export function docUrl(repoPath) {
@@ -22,8 +25,13 @@ function rewrite(href, fromFile) {
   if (repoPath.startsWith('..')) return { href, external: false };
   const site = docUrl(repoPath);
   if (site) return { href: site + (hash ? `#${hash}` : ''), external: false };
-  const kind = path.endsWith('/') || !/\.[a-z0-9]+$/i.test(path) ? 'tree' : 'blob';
-  return { href: `${GITHUB}/${kind}/main/${repoPath}${hash ? `#${hash}` : ''}`, external: true };
+  let kind = path.endsWith('/') ? 'tree' : 'blob';
+  try {
+    kind = statSync(abs).isDirectory() ? 'tree' : 'blob';
+  } catch {
+    // not on disk: keep the guess from the trailing slash
+  }
+  return { href: `${GITHUB}/${kind}/${REF}/${repoPath}${hash ? `#${hash}` : ''}`, external: true };
 }
 
 function walk(node, fn) {

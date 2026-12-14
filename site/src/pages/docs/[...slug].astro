@@ -17,19 +17,21 @@ const i = docOrder.indexOf(entry.id);
 const prev = i > 0 ? docOrder[i - 1] : null;
 const next = i >= 0 && i < docOrder.length - 1 ? docOrder[i + 1] : null;
 const toc = headings.filter((h) => h.depth === 2);
-const source = `${REPO}/blob/main/docs/${entry.id}.md`;
+const source = `${REPO}/blob/${import.meta.env.GITHUB_SHA ?? process.env.GITHUB_SHA ?? 'main'}/docs/${entry.id}.md`;
 ---
 
 <Base title={`${title} · Orenda take-home`}>
   <div class="wrap doc-grid">
     <aside class="side" aria-label="All documents">
       <a class="back" href="/">← Overview</a>
-      <p class="eyebrow">Documents</p>
-      <ul>
-        {docOrder.map((id) => (
-          <li><a href={`/docs/${id}/`} aria-current={id === entry.id ? 'page' : undefined}>{titleOf(id)}</a></li>
-        ))}
-      </ul>
+      <details class="fold" open>
+        <summary class="eyebrow">Documents</summary>
+        <ul>
+          {docOrder.map((id) => (
+            <li><a href={`/docs/${id}/`} aria-current={id === entry.id ? 'page' : undefined}>{titleOf(id)}</a></li>
+          ))}
+        </ul>
+      </details>
     </aside>
 
     <article class="prose" data-pagefind-body>
@@ -42,34 +44,52 @@ const source = `${REPO}/blob/main/docs/${entry.id}.md`;
 
     <aside class="toc" aria-label="On this page">
       {toc.length > 0 && (
-        <>
-          <p class="eyebrow">On this page</p>
+        <details class="fold" open>
+          <summary class="eyebrow">On this page</summary>
           <ul>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
-        </>
+        </details>
       )}
       <a class="src" href={source} target="_blank" rel="noopener">View the markdown on GitHub ↗</a>
     </aside>
   </div>
 
   <script>
+    // On narrow screens the two side menus start folded, so the article comes first.
+    if (matchMedia('(max-width: 1100px)').matches) document.querySelectorAll('details.fold').forEach((d) => d.removeAttribute('open'));
+
     // Mermaid diagrams render in the browser, only on pages that have them, in the current theme.
+    // Each source block stays visible until its own diagram has rendered, so a failure loses nothing.
     const blocks = [...document.querySelectorAll<HTMLElement>('pre[data-language="mermaid"], pre > code.language-mermaid')];
     if (blocks.length) {
       const sources = blocks.map((b) => (b.tagName === 'PRE' ? b : b.parentElement!));
       const texts = sources.map((pre) => pre.textContent ?? '');
-      const holders = sources.map((pre) => {
-        const div = document.createElement('div');
-        div.className = 'mermaid-wrap';
-        pre.replaceWith(div);
-        return div;
-      });
+      const holders: (HTMLElement | null)[] = sources.map(() => null);
+      let run = 0;
       const draw = async () => {
-        const { default: mermaid } = await import('mermaid');
+        const mine = ++run;
+        let mermaid;
+        try {
+          mermaid = (await import('mermaid')).default;
+        } catch {
+          return; // the source blocks stay as code
+        }
         const dark = document.documentElement.dataset.theme === 'dark';
         mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict', fontFamily: 'Inter Variable, sans-serif' });
-        for (const [n, div] of holders.entries()) {
-          const { svg } = await mermaid.render(`m${n}-${Date.now()}`, texts[n]);
-          div.innerHTML = svg;
+        for (const [n, text] of texts.entries()) {
+          if (mine !== run) return; // a newer theme change took over
+          try {
+            const { svg } = await mermaid.render(`m${n}-${mine}`, text);
+            let div = holders[n];
+            if (!div) {
+              div = document.createElement('div');
+              div.className = 'mermaid-wrap';
+              sources[n].replaceWith(div);
+              holders[n] = div;
+            }
+            div.innerHTML = svg;
+          } catch {
+            // leave this one as code and carry on with the rest
+          }
         }
       };
       draw();
@@ -92,6 +112,13 @@ const source = `${REPO}/blob/main/docs/${entry.id}.md`;
       max-height: calc(100vh - 110px);
       overflow: auto;
       font-size: 14px;
+    }
+    .fold summary {
+      cursor: pointer;
+      list-style: none;
+    }
+    .fold summary::-webkit-details-marker {
+      display: none;
     }
     .side ul,
     .toc ul {
@@ -214,6 +241,10 @@ const source = `${REPO}/blob/main/docs/${entry.id}.md`;
     .prose tr:hover td {
       background: color-mix(in srgb, var(--bg-2) 60%, transparent);
     }
+    [data-theme='dark'] .prose img[src*='hld'] {
+      filter: invert(0.9) hue-rotate(180deg);
+      background: #fff;
+    }
     .prose img {
       max-width: 100%;
       height: auto;
@@ -271,7 +302,10 @@ const source = `${REPO}/blob/main/docs/${entry.id}.md`;
         max-height: none;
       }
       .toc {
-        display: none;
+        order: -1;
+      }
+      .fold summary::after {
+        content: ' ▾';
       }
     }
   </style>
