@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import { REPO } from '../data/site';
+import DiagramViewer from '../components/DiagramViewer.astro';
 
 interface Props {
   title: string;
@@ -68,6 +69,8 @@ const { title, description = 'System design for a loan marketplace for DSAs, wit
         <span>All lender, agency and agent names are fictional.</span>
       </div>
     </footer>
+
+    <DiagramViewer />
 
     <dialog id="search" aria-label="Search the docs">
       <div class="search-box">

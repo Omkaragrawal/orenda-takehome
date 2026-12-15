@@ -1,0 +1,297 @@
+---
+// A full-screen viewer for any diagram on the site: Mermaid diagrams and images in the docs.
+// Click (or Enter) on a diagram opens it; zoom with the buttons, the wheel, a pinch or + / − / 0;
+// drag to pan; Esc closes.
+---
+
+<dialog id="zoom" aria-label="Diagram viewer">
+  <div class="zoom-bar">
+    <span class="zoom-hint mono">Scroll or pinch to zoom · drag to move</span>
+    <div class="zoom-tools">
+      <button type="button" data-z="out" aria-label="Zoom out">−</button>
+      <span class="zoom-level mono" aria-live="polite">100%</span>
+      <button type="button" data-z="in" aria-label="Zoom in">+</button>
+      <button type="button" data-z="fit" aria-label="Fit to screen">Fit</button>
+      <button type="button" data-z="close" aria-label="Close">✕</button>
+    </div>
+  </div>
+  <div class="zoom-stage">
+    <div class="zoom-content"></div>
+  </div>
+</dialog>
+
+<script>
+  const SELECTOR = '.mermaid-wrap, .prose img';
+  const dialog = document.getElementById('zoom') as HTMLDialogElement;
+  const stage = dialog.querySelector('.zoom-stage') as HTMLElement;
+  const content = dialog.querySelector('.zoom-content') as HTMLElement;
+  const level = dialog.querySelector('.zoom-level') as HTMLElement;
+  let scale = 1;
+  let x = 0;
+  let y = 0;
+  let base = { w: 1, h: 1 };
+
+  const apply = () => {
+    content.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    level.textContent = `${Math.round(scale * 100)}%`;
+  };
+  const fit = () => {
+    const r = stage.getBoundingClientRect();
+    scale = Math.min((r.width - 48) / base.w, (r.height - 48) / base.h, 4);
+    x = (r.width - base.w * scale) / 2;
+    y = (r.height - base.h * scale) / 2;
+    apply();
+  };
+  // Zoom by factor k around a point (px, py) inside the stage.
+  const zoomAt = (k: number, px: number, py: number) => {
+    const next = Math.min(12, Math.max(0.1, scale * k));
+    x = px - ((px - x) * next) / scale;
+    y = py - ((py - y) * next) / scale;
+    scale = next;
+    apply();
+  };
+  const zoomCentre = (k: number) => {
+    const r = stage.getBoundingClientRect();
+    zoomAt(k, r.width / 2, r.height / 2);
+  };
+
+  const open = (el: Element) => {
+    content.replaceChildren();
+    let node: HTMLElement | SVGSVGElement;
+    if (el instanceof HTMLImageElement) {
+      const img = new Image();
+      img.src = el.currentSrc || el.src;
+      img.alt = el.alt;
+      const shown = el.getBoundingClientRect();
+      // An SVG image is drawn at its layout size, so lay it out large to stay sharp when zoomed.
+      base = /\.svg($|\?)/i.test(img.src)
+        ? { w: shown.width * 4, h: shown.height * 4 }
+        : { w: el.naturalWidth || shown.width, h: el.naturalHeight || shown.height };
+      img.width = base.w;
+      img.height = base.h;
+      node = img;
+    } else {
+      const svg = el.querySelector('svg');
+      if (!svg) return;
+      const vb = svg.viewBox.baseVal;
+      const box = svg.getBoundingClientRect();
+      base = vb && vb.width ? { w: vb.width, h: vb.height } : { w: box.width, h: box.height };
+      node = svg.cloneNode(true) as SVGSVGElement;
+      node.removeAttribute('style'); // Mermaid caps max-width; the viewer sizes it instead
+      node.setAttribute('width', String(base.w));
+      node.setAttribute('height', String(base.h));
+    }
+    content.style.width = `${base.w}px`;
+    content.style.height = `${base.h}px`;
+    content.append(node);
+    dialog.showModal();
+    requestAnimationFrame(fit);
+  };
+
+  document.addEventListener('click', (e) => {
+    const el = (e.target as Element | null)?.closest?.(SELECTOR);
+    if (el && !dialog.contains(el)) open(el);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (dialog.open) {
+      if (e.key === '+' || e.key === '=') zoomCentre(1.25);
+      if (e.key === '-' || e.key === '_') zoomCentre(0.8);
+      if (e.key === '0') fit();
+      return;
+    }
+    const el = (e.target as Element | null)?.closest?.(SELECTOR);
+    if (el && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      open(el);
+    }
+  });
+
+  // Make diagrams reachable by keyboard; Mermaid ones appear later, so watch for them.
+  const mark = (el: Element) => {
+    if (el.hasAttribute('tabindex')) return;
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', 'Open this diagram full screen');
+  };
+  document.querySelectorAll(SELECTOR).forEach(mark);
+  new MutationObserver(() => document.querySelectorAll(SELECTOR).forEach(mark)).observe(document.body, { childList: true, subtree: true });
+
+  dialog.querySelector('.zoom-tools')!.addEventListener('click', (e) => {
+    const z = (e.target as HTMLElement).closest('button')?.dataset.z;
+    if (z === 'in') zoomCentre(1.25);
+    if (z === 'out') zoomCentre(0.8);
+    if (z === 'fit') fit();
+    if (z === 'close') dialog.close();
+  });
+
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    },
+    { passive: false },
+  );
+
+  // Drag to pan with one pointer; pinch to zoom with two.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stage.classList.add('dragging');
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const pts = [...pointers.values()];
+    if (pointers.size === 2) {
+      const [a, b] = pts;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [c, f] = [...pointers.values()];
+      const now = Math.hypot(c.x - f.x, c.y - f.y);
+      if (pinch && d) {
+        const r = stage.getBoundingClientRect();
+        zoomAt(now / d, (c.x + f.x) / 2 - r.left, (c.y + f.y) / 2 - r.top);
+      }
+      pinch = now;
+      return;
+    }
+    x += e.clientX - prev.x;
+    y += e.clientY - prev.y;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    apply();
+  });
+  const end = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = 0;
+    if (!pointers.size) stage.classList.remove('dragging');
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  window.addEventListener('resize', () => dialog.open && fit());
+</script>
+
+<style is:global>
+  .mermaid-wrap,
+  .prose img {
+    cursor: zoom-in;
+  }
+  .mermaid-wrap {
+    position: relative;
+  }
+  .mermaid-wrap::after {
+    content: '⤢ Click to enlarge';
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font: 500 12px/1.2 'Inter Variable', sans-serif;
+    color: var(--muted);
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    opacity: 0.85;
+  }
+  .mermaid-wrap:hover::after,
+  .mermaid-wrap:focus-visible::after {
+    color: var(--accent);
+    border-color: var(--accent);
+    opacity: 1;
+  }
+  dialog#zoom {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  dialog#zoom[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog#zoom::backdrop {
+    background: rgba(0, 0, 0, 0.7);
+  }
+  .zoom-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .zoom-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .zoom-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .zoom-tools button {
+    min-width: 40px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-3);
+    color: var(--fg);
+    font: 600 15px/1 'Inter Variable', sans-serif;
+    cursor: pointer;
+  }
+  .zoom-tools button:hover {
+    border-color: var(--accent);
+  }
+  .zoom-level {
+    min-width: 52px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .zoom-stage {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+  }
+  .zoom-stage.dragging {
+    cursor: grabbing;
+  }
+  .zoom-content {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+  }
+  [data-theme='dark'] .zoom-content:has(svg) {
+    background: var(--bg-2);
+  }
+  .zoom-content img,
+  .zoom-content svg {
+    display: block;
+    max-width: none;
+    user-select: none;
+    pointer-events: none;
+  }
+  @media (max-width: 600px) {
+    .zoom-hint {
+      display: none;
+    }
+  }
+</style>
