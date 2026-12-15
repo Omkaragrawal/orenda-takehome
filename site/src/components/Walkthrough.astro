@@ -7,10 +7,11 @@ const s0 = steps[0];
 <section class="section" id="l1001" data-section>
   <div class="wrap">
     <p class="eyebrow">03 · Follow one loan</p>
-    <h2 class="reveal">L-1001, from disbursal to a clawback across a year end.</h2>
+    <h2 class="reveal">L-1001, payout (disbursal and clawback).</h2>
     <p class="lede reveal">
-      A ₹5,00,000 personal loan from Lender A, sold by Ravi, a sub-agent of Acme Associates. Scroll, or use
-      <kbd>←</kbd> <kbd>→</kbd>, and watch who owes whom. Every number is a balanced journal entry in the ledger.
+      A personal loan from Lender A with a Net Disbursed of ₹10,00,000, sold by Ravi, a sub-agent of Acme Associates.
+      Scroll, or use <kbd>←</kbd> <kbd>→</kbd>, and watch who owes whom. Switch between paying the sub-agent and the
+      organisation separately, or paying the organisation only. Every number is a balanced journal entry in the ledger.
     </p>
 
     <div class="walk">
@@ -41,9 +42,14 @@ const s0 = steps[0];
             <a href={s0.link}>See it in the docs →</a>
           </div>
 
+          <div class="mode" role="group" aria-label="How Acme is paid">
+            <button type="button" data-mode="separate" aria-pressed="true">Pay separately</button>
+            <button type="button" data-mode="org" aria-pressed="false">Pay the organisation only</button>
+          </div>
+
           <div class="parties" aria-hidden="true">
-            <div class="party">
-              <p class="who">Ravi <span>sub-agent · 1.6%</span></p>
+            <div class="party" id="card-ravi">
+              <p class="who">Sub-agent <span>Ravi · 1.6% · not GST-registered</span></p>
               <dl>
                 <dt>Orenda owes him</dt><dd data-k="ravi.owed">{inr(s0.ravi.owed)}</dd>
                 <dt>He owes Orenda</dt><dd data-k="ravi.owes" class="neg">{inr(s0.ravi.owes)}</dd>
@@ -52,7 +58,7 @@ const s0 = steps[0];
               </dl>
             </div>
             <div class="party">
-              <p class="who">Acme Associates <span>organisation · 0.4% · GST-registered</span></p>
+              <p class="who">Organisation <span id="acme-sub">Acme Associates · 0.4% · GST-registered</span></p>
               <dl>
                 <dt>Orenda owes it</dt><dd data-k="acme.owed">{inr(s0.acme.owed)}</dd>
                 <dt>It owes Orenda</dt><dd data-k="acme.owes" class="neg">{inr(s0.acme.owes)}</dd>
@@ -61,7 +67,7 @@ const s0 = steps[0];
               </dl>
             </div>
             <div class="party">
-              <p class="who">Lender A <span>pays Orenda 2.5% + GST</span></p>
+              <p class="who">Lender <span>Lender A · pays Orenda 2.5% + GST</span></p>
               <dl>
                 <dt id="lr-label">Owes Orenda</dt><dd data-k="lender.receivable">{inr(s0.lender.receivable)}</dd>
                 <dt>Its TDS on our fee</dt><dd data-k="lender.tdsHeld">{inr(s0.lender.tdsHeld)}</dd>
@@ -71,7 +77,7 @@ const s0 = steps[0];
           <!-- One plain sentence per step for screen readers, instead of the animated numbers. -->
           <p class="sr-only" aria-live="polite" id="sr-status"></p>
 
-          <p class="check mono" id="check">Check: cash ₹9,656 + TDS ₹344 = ₹10,000, Ravi’s true earnings.</p>
+          <p class="check mono" id="check"></p>
 
           <div class="nav">
             <button class="btn" id="prev">← Back</button>
@@ -92,7 +98,18 @@ const s0 = steps[0];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const narrow = matchMedia('(max-width: 960px)');
   const inr = (n: number) => '₹' + Math.round(Math.abs(n)).toLocaleString('en-IN');
-  const get = (s: (typeof steps)[number], k: string) => k.split('.').reduce((o: any, p) => o[p], s) as number;
+  let mode: 'separate' | 'org' = 'separate';
+  // In org-only mode the organisation card shows Acme's whole 2%.
+  const get = (s: (typeof steps)[number], k: string) => {
+    const [who, field] = k.split('.');
+    const src: any = who === 'acme' && mode === 'org' ? s.acmeOrg : (s as any)[who];
+    return src[field] as number;
+  };
+  const bodyOf = (s: (typeof steps)[number]) => (mode === 'org' && s.bodyOrg) || s.body;
+  const CHECK = {
+    separate: 'Check: Ravi’s cash ₹24,180 + TDS ₹820 = ₹25,000, and Acme’s ₹7,170 + ₹205 = ₹7,375: what each truly earned.',
+    org: 'Check: Acme’s cash ₹35,850 + TDS ₹1,025 = ₹36,875, its true March total (₹31,250 + ₹5,625 GST).',
+  };
   const cells = [...document.querySelectorAll<HTMLElement>('[data-k]')];
   const values = new Map(cells.map((c) => [c, 0]));
 
@@ -125,17 +142,21 @@ const s0 = steps[0];
       else b.removeAttribute('aria-current');
       b.classList.toggle('done', n < cur);
     });
-    document.querySelectorAll('.step').forEach((el, n) => el.classList.toggle('active', n === cur));
+    document.querySelectorAll('#l1001 .steps .step').forEach((el, n) => el.classList.toggle('active', n === cur));
     const text = document.getElementById('step-text')!;
     text.querySelector('.date')!.textContent = s.date;
     text.querySelector('h3')!.textContent = s.title;
-    text.querySelector('p')!.textContent = s.body;
+    text.querySelector('p')!.textContent = bodyOf(s);
     (text.querySelector('a') as HTMLAnchorElement).href = s.link;
     document.getElementById('count')!.textContent = `${cur + 1} / ${N}`;
-    document.getElementById('check')!.classList.toggle('show', cur === N - 1);
+    const check = document.getElementById('check')!;
+    check.textContent = CHECK[mode];
+    check.classList.toggle('show', cur === N - 1);
+    const a = mode === 'org' ? s.acmeOrg : s.acme;
     document.getElementById('sr-status')!.textContent =
-      `Step ${cur + 1} of ${N}, ${s.date}: ${s.title}. Ravi: Orenda owes him ${inr(s.ravi.owed)}, he owes ${inr(s.ravi.owes)}, ` +
-      `cash received ${inr(s.ravi.cash)}, TDS ${inr(s.ravi.tds)}. Acme owes ${inr(s.acme.owes)}. Lender A's TDS held ${inr(s.lender.tdsHeld)}.`;
+      `Step ${cur + 1} of ${N}, ${s.date}: ${s.title}. ` +
+      (mode === 'separate' ? `Sub-agent Ravi: Orenda owes him ${inr(s.ravi.owed)}, he owes ${inr(s.ravi.owes)}, cash received ${inr(s.ravi.cash)}, TDS ${inr(s.ravi.tds)}. ` : '') +
+      `Organisation Acme: Orenda owes it ${inr(a.owed)}, it owes ${inr(a.owes)}, cash received ${inr(a.cash)}, TDS ${inr(a.tds)}. Lender A's TDS held ${inr(s.lender.tdsHeld)}.`;
   };
 
   const goto = (i: number) => {
@@ -154,7 +175,7 @@ const s0 = steps[0];
     },
     { rootMargin: `-${Math.round(innerHeight * 0.45)}px 0px -${Math.round(innerHeight * 0.45)}px 0px` },
   );
-  document.querySelectorAll('.step').forEach((el) => io.observe(el));
+  document.querySelectorAll('#l1001 .steps .step').forEach((el) => io.observe(el));
   window.addEventListener('scrollend', () => {
     if (quietUntil) setTimeout(() => (quietUntil = 0), 50);
   });
@@ -172,6 +193,18 @@ const s0 = steps[0];
     if (e.key === 'ArrowRight') (e.preventDefault(), goto(cur + 1));
     if (e.key === 'ArrowLeft') (e.preventDefault(), goto(cur - 1));
   });
+  // Pay separately / pay the organisation only.
+  document.querySelectorAll<HTMLButtonElement>('.mode button').forEach((b) =>
+    b.addEventListener('click', () => {
+      mode = b.dataset.mode as 'separate' | 'org';
+      document.querySelectorAll('.mode button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      document.getElementById('card-ravi')!.hidden = mode === 'org';
+      document.getElementById('acme-sub')!.textContent =
+        mode === 'org' ? 'Acme Associates · 2% (pays Ravi itself) · GST-registered' : 'Acme Associates · 0.4% · GST-registered';
+      document.querySelectorAll<HTMLElement>('#l1001 .steps .step').forEach((el, n) => (el.querySelector('p')!.textContent = bodyOf(steps[n])));
+      show(cur);
+    }),
+  );
   show(0);
 </script>
 
@@ -271,6 +304,35 @@ const s0 = steps[0];
   }
   .track button[aria-current='step'] {
     color: var(--fg);
+  }
+  .mode {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 14px;
+    border-radius: 12px;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+  }
+  .mode button {
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--muted);
+    font: 500 13.5px/1.2 'Inter Variable', sans-serif;
+    cursor: pointer;
+  }
+  .mode button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .party[hidden] {
+    display: none;
+  }
+  .party[hidden] + .party {
+    grid-column: span 2;
   }
   .parties {
     display: grid;

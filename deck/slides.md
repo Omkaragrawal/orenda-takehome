@@ -136,7 +136,7 @@ Talk track (~2 min): The full ER is in docs/part-1/02-database.md. Key points:
 
 ## Explaining a payout months later
 
-*"Why did Ravi get ₹7,056 on 12 Feb?"* is a chain of joins, not a search:
+*"Why did Ravi get ₹15,680 on 12 Feb?"* is a chain of joins, not a search:
 
 ![h:400 center](assets/explain-payout.svg)
 
@@ -168,8 +168,8 @@ Illustrative rule (rates are flat today): Acme gets 2% up to ₹1 crore a month,
 |---|---|
 | Lock | `agent_slab_state` row for (rule, Acme, January) |
 | For each January loan | target = Net Disbursed × 2.2%; booked = everything already expected; post **target − booked** |
-| L-1001 | Org total ₹9,000 → ₹9,900. Ravi's own 1.6% is unchanged, so Acme's share goes **₹1,800 → ₹2,700** |
-| Why it's easy | Payout happens after the lender pays, so on 28 Jan **nothing has been paid yet**; only expected amounts move |
+| L-1001 | Org total ₹20,000 → ₹22,000. Ravi's own 1.6% is unchanged, so Acme's share goes **₹4,000 → ₹6,000** |
+| Why it's easy | Payout happens after the lender pays, so on 28 Jan **nothing has been paid yet**; only the amounts owed move |
 
 <span class="small">Safe to retry (idempotency key per loan, beneficiary, month, rule version, reprice count). A cancellation before month close can take Acme back under ₹1 crore: the same job re-tiers **down**. IST months, final at month close. Lender and sub-agent slabs use the same job.</span>
 
@@ -181,15 +181,15 @@ Talk track (~2 min): The trap here is adding a blind "+0.2%" adjustment, which d
 
 ## Flow 3 · Clawback after the agent was paid
 
-L-1001: ₹4,50,000 net, foreclosed on **day 67**. Ravi was paid ₹7,200 − ₹144 TDS = ₹7,056 in February.
+L-1001: ₹10,00,000 net, foreclosed on **day 67**. Ravi was paid ₹16,000 − ₹320 TDS = ₹15,680 in February.
 
 | When | What happens | Money |
 |---|---|---|
-| 20 Mar | Clawback, credit note to Lender A | Ravi owes **₹7,200**, Acme owes ₹2,124 |
-| 10 Apr | Lender A's March statement nets −₹13,275 | Matched to the credit note |
-| 12 Apr | Ravi earns ₹10,000 on March loans. A new financial year began on 1 Apr, so the year-end fallback applies | TDS ₹200 on the full ₹10,000; ₹7,200 recovered in full; **₹2,600 transferred** |
+| 20 Mar | Clawback, credit note to Lender A | Ravi owes **₹16,000**, Acme owes ₹4,720 |
+| 10 Apr | Lender A's March statement nets −₹29,500 | Matched to the credit note |
+| 12 Apr | Ravi earns ₹25,000 on March loans. A new financial year began on 1 Apr, so the year-end fallback applies | TDS ₹500 on the full ₹25,000; ₹16,000 recovered in full; **₹8,500 transferred** |
 
-**Check:** cash ₹7,056 + ₹2,600 = ₹9,656, plus TDS ₹144 + ₹200 = ₹344, **adds up to his true ₹10,000**. Within one year, netting would give ₹2,800 due, TDS ₹56, ₹2,744.
+**Check:** cash ₹15,680 + ₹8,500 = ₹24,180, plus TDS ₹320 + ₹500 = ₹820, **adds up to his true ₹25,000**. Within one year, netting would give ₹9,000 due, TDS ₹180, ₹8,820.
 
 <span class="small">Not yet paid: just cancel. Nothing to net for 2 cycles: the organisation owes it. Every step is a new event; nothing paid is ever edited.</span>
 
@@ -205,7 +205,7 @@ Talk track (~2 min): Within one financial year, netting inside the next transfer
 
 | ARN | Expected | Statement | Result |
 |---|---|---|---|
-| LA-778201 (L-1001) | ₹11,250 + GST − ₹225 lender TDS | Same | Matched and funded: payees released |
+| LA-778201 (L-1001) | ₹25,000 + GST − ₹500 lender TDS | Same | Matched and funded: payees released |
 | LA-778940 (L-1002) | ₹11,250 (2.5%) | ₹10,125 (2.25%) | **rate_mismatch ₹1,125**: held, sent to finance |
 
 <span class="small">Three-way: our records, the statement, and the bank. Expected cash is commission + GST − the lender's TDS. Classes: short, excess, rate, lender TDS, missing, unknown, credit-note, in transit. If finance accepts a shortfall, the lender rule decides: pass it to payees pro rata (default) or Orenda absorbs it.</span>

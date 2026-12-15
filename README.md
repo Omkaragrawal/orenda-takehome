@@ -57,16 +57,16 @@ Orenda pays Ravi and Acme each their own share. Example rates: TDS 2%, GST 18%.
 
 | When | What happens | Money |
 | --- | --- | --- |
-| 12 Jan | Disbursed: ₹5,00,000, **Net Disbursed ₹4,50,000**. A webhook arrives twice, then a late "approved" arrives; the duplicate and the late one are ignored ([flow 3.1](docs/part-1/03-key-flows.md#31-a-webhook-arrives-twice-and-out-of-order)) | Expected: Orenda ₹11,250 (2.5%), Ravi ₹7,200 (1.6%), Acme ₹1,800 (0.4%) |
-| 31 Jan | Orenda invoices Lender A | ₹11,250 + ₹2,025 GST |
-| 10 Feb | Lender A's statement matches on ARN, and the bank receipt matches. Another loan, L-1002, is short ₹1,125, so only that loan is held ([flow 3.4](docs/part-1/03-key-flows.md#34-a-lender-statement-that-doesnt-match-our-records)) | L-1001 released |
-| 12 Feb | Payout batch, approved by a second person | Ravi ₹7,200 − ₹144 TDS = **₹7,056**; Acme ₹1,800 + ₹324 GST − ₹36 TDS = **₹2,088** |
-| 20 Mar | Foreclosed on day 67, inside the 90-day window: clawback ([flow 3.3](docs/part-1/03-key-flows.md#33-clawback-after-the-agent-has-been-paid)) | Credit note to Lender A; ₹7,200 to recover from Ravi, ₹2,124 from Acme |
-| 12 Apr | Ravi earns ₹10,000 on other loans, and the ₹7,200 is recovered from this transfer. The financial year ended on 31 Mar, so the year-end fallback applies (A-10) | TDS 2% of the full ₹10,000 = ₹200; ₹10,000 − ₹200 − ₹7,200 = bank transfer **₹2,600** |
+| 12 Jan | Disbursed: ₹11,00,000, **Net Disbursed ₹10,00,000**. The DISBURSED webhook arrives twice and a late "approved" follows: the first DISBURSED is applied, the duplicate is dropped and the late "approved" is ignored ([flow 3.1](docs/part-1/03-key-flows.md#31-a-webhook-arrives-twice-and-out-of-order)) | Owed from today: Ravi ₹16,000 (1.6%), Acme ₹4,000 (0.4%) + GST; Orenda will invoice ₹25,000 (2.5%) |
+| 31 Jan | Orenda invoices Lender A | ₹25,000 + ₹4,500 GST |
+| 10 Feb | Lender A's statement matches on ARN, and the bank receipt matches. Another loan, L-1002, is short ₹1,125, so only that loan is held ([flow 3.4](docs/part-1/03-key-flows.md#34-a-lender-statement-that-doesnt-match-our-records)) | L-1001 can now be paid |
+| 12 Feb | Payout batch, approved by a second person | Ravi ₹16,000 − ₹320 TDS = **₹15,680**; Acme ₹4,000 + ₹720 GST − ₹80 TDS = **₹4,640** |
+| 20 Mar | Foreclosed on day 67, inside the 90-day window: clawback ([flow 3.3](docs/part-1/03-key-flows.md#33-clawback-after-the-agent-has-been-paid)) | Credit note to Lender A; ₹16,000 to recover from Ravi, ₹4,720 from Acme |
+| 12 Apr | Ravi earns ₹25,000 on other loans, and the ₹16,000 is recovered from this transfer. The financial year ended on 31 Mar, so the year-end fallback applies (A-10) | TDS 2% of the full ₹25,000 = ₹500; ₹25,000 − ₹500 − ₹16,000 = bank transfer **₹8,500** |
 
-**Check:** Ravi received ₹7,056 + ₹2,600 = ₹9,656 in cash, plus ₹144 + ₹200 = ₹344 TDS, which adds up to his true
-earnings of ₹10,000. Within one financial year, netting would instead tax only the ₹2,800 left (TDS ₹56, transfer
-₹2,744). Every step is a payout event, and every movement of money is a balanced journal entry, listed in
+**Check:** Ravi received ₹15,680 + ₹8,500 = ₹24,180 in cash, plus ₹320 + ₹500 = ₹820 TDS, which adds up to his true
+earnings of ₹25,000. Within one financial year, netting would instead tax only the ₹9,000 left (TDS ₹180, transfer
+₹8,820). Every step is a payout event, and every movement of money is a balanced journal entry, listed in
 [02-database §2.6](docs/part-1/02-database.md#26-worked-loan-l-1001-in-the-ledger). Months later, finance can trace
 any payout back to the rule version, the lender's statement line and the original webhook
 ([§2.5](docs/part-1/02-database.md#25-explaining-a-payout-months-later)).

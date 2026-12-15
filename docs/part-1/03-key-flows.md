@@ -1,6 +1,6 @@
 # 3. Key flows
 
-Every flow uses the worked loan **L-1001**: Lender A, PL, journey Standard, Net Disbursed ₹4,50,000, ARN
+Every flow uses the worked loan **L-1001**: Lender A, PL, journey Standard, Net Disbursed ₹10,00,000, ARN
 `LA-778201`, sold by Ravi, a sub-agent of Acme Associates, which is paid `separate`. The table names are the ones in
 [02-database.md](02-database.md).
 
@@ -91,7 +91,7 @@ sequenceDiagram
 2. **Duplicates are dropped at the door.** The key is `UNIQUE(lender_id, idempotency_key)`. The key is the lender's
    event id. If a lender sends none, it's a hash of (ARN, lender status, lender time, payload hash), so two genuine
    events with the same status but different content are both kept.
-3. **Applying an event is one transaction:** the status change, the disbursal, the expected payout events, the
+3. **Applying an event is one transaction:** the status change, the disbursal, the `accrued` payout events (the commission owed from today), the
    notification outbox row and marking the raw event processed. A crash part-way leaves nothing behind, and a replay
    finds the event already processed.
 4. **Order is decided by a transition table, not by timestamps.** `lender_status_transition` lists every allowed
@@ -106,7 +106,7 @@ sequenceDiagram
 5. **Allowed backwards moves are explicit.** `DISBURSED → CANCELLED` or `DISBURSED → FORECLOSED` is allowed, and it
    starts a clawback (flow 3.3) when the lender's effective date is within 90 days of disbursal.
 6. **A correction is not a duplicate.** If the lender sends `DISBURSED` again with a different amount, it's stored as
-   `needs_review`. Ops confirms it, a new disbursal version is created, and the expected amounts are corrected by
+   `needs_review`. Ops confirms it, a new disbursal version is created, and the amounts owed are corrected by
    delta events.
 7. **Days late is the same case.** Ops-entered statuses take the same path, with `source = ops`.
 8. **Agents are notified only on applied changes.** Ignored events stay visible on the ops timeline.
@@ -140,19 +140,19 @@ sequenceDiagram
     R->>DB: Lock the agent_slab_state row, bump reprice_seq
     loop Every Acme disbursal in January
         R->>DB: target = org total at 2.2%, minus each sub-agent's own share, rounded to the paisa
-        R->>DB: booked = sum of expected + slab_adjusted for this loan and beneficiary
+        R->>DB: booked = sum of accrued + slab_adjusted for this loan and beneficiary
         R->>DB: post slab_adjusted = target minus booked (skip if zero)
     end
     R->>DB: Commit, release the lock
 ```
 
-**For L-1001:** the organisation total goes from 2% (₹9,000) to 2.2% (₹9,900), so +₹900. Ravi's share is his
-own flat 1.6% (₹7,200), so the whole +₹900 is Acme's: ₹9,900 − ₹7,200 = ₹2,700, up from ₹1,800. This slab case is
+**For L-1001:** the organisation total goes from 2% (₹20,000) to 2.2% (₹22,000), so +₹2,000. Ravi's share is his
+own flat 1.6% (₹16,000), so the whole +₹2,000 is Acme's: ₹22,000 − ₹16,000 = ₹6,000, up from ₹4,000. This slab case is
 illustrative and separate from the worked ledger in [§2.6](02-database.md#26-worked-loan-l-1001-in-the-ledger), which uses
 the flat 2%.
 
 **Why this is simple here:** agents are paid only after the lender pays (A-02). The lender pays for January loans in
-February, so on 28 Jan nothing has been paid and no money has to come back from anyone. Only expected amounts change.
+February, so on 28 Jan nothing has been paid and no money has to come back from anyone. Only the amounts owed change.
 
 **The rules:**
 1. **Target minus already booked.** The job works out what each loan *should* be at the new slab, compares it with
@@ -184,7 +184,7 @@ February, so on 28 Jan nothing has been paid and no money has to come back from 
 8. **Dropping back under a slab before month close.** Volume counts only loans that still stand. A cancellation or
    clawback that takes Acme's January volume back under ₹1 crore before month close re-tiers **down** with the same
    job: the target falls back to 2%, target minus booked is negative, and `reprice_seq` goes up. In an open month
-   nothing has normally been paid, so only expected amounts fall. If a loan was already paid (rule 7), the negative
+   nothing has normally been paid, so only the amounts owed fall. If a loan was already paid (rule 7), the negative
    difference becomes a recovery, netted like a clawback (flow 3.3). Once the month closes, its slab is final.
 
 ---
@@ -192,7 +192,7 @@ February, so on 28 Jan nothing has been paid and no money has to come back from 
 ## 3.3 Clawback after the agent has been paid
 
 On 20 Mar 2027, Lender A reports L-1001 as `FORECLOSED`, 67 days after disbursal, so inside the 90-day window
-(A-08). Ravi was paid ₹7,056 (₹7,200 less ₹144 TDS) and Acme ₹2,088 on 12 Feb.
+(A-08). Ravi was paid ₹15,680 (₹16,000 less ₹320 TDS) and Acme ₹4,640 on 12 Feb.
 
 ```mermaid
 sequenceDiagram
@@ -207,14 +207,14 @@ sequenceDiagram
     LA->>W: FORECLOSED, effective 20 Mar (via flow 3.1)
     W->>DB: DISBURSED to FORECLOSED allowed, 67 days, within 90
     W-->>C: Clawback L-1001 (queued)
-    C->>DB: Lender side, credit note 11,250 + GST 2,025
-    C->>DB: Ravi paid already, clawback 7,200 to recovery_receivable
-    C->>DB: Acme paid already, clawback 2,124 to recovery_receivable
+    C->>DB: Lender side, credit note 25,000 + GST 4,500
+    C->>DB: Ravi paid already, clawback 16,000 to recovery_receivable
+    C->>DB: Acme paid already, clawback 4,720 to recovery_receivable
     C-->>FIN: Recovery shows as pending for both payees
-    FIN->>DB: Upload March statement (flow 3.4), the -13,275 line matches the credit note
+    FIN->>DB: Upload March statement (flow 3.4), the -29,500 line matches the credit note
     FIN->>P: April batch, made by one finance user, approved by another
-    P->>DB: Ravi line, +10,000 March loans, -7,200 recovery. New FY, so TDS 200 on the full 10,000
-    P->>B: Transfer 2,600 to Ravi (frozen bank account)
+    P->>DB: Ravi line, +25,000 March loans, -16,000 recovery. New FY, so TDS 500 on the full 25,000
+    P->>B: Transfer 8,500 to Ravi (frozen bank account)
     B-->>P: Settled, UTR
     P->>DB: Post paid and recovered events
 ```
@@ -223,21 +223,21 @@ sequenceDiagram
 
 | Party | Result |
 |---|---|
-| Ravi | Cash ₹7,056 + ₹2,600 = ₹9,656, plus TDS ₹144 + ₹200 = ₹344, makes ₹10,000, his true earnings. The financial year ended on 31 Mar, between the clawback and this transfer, so the fallback applies: TDS from the closed year isn't changed, the new commission is taxed in full, and the recovery is taken in full (A-10). |
-| Acme | ₹2,124 recovery (the ₹2,088 it received + ₹36 TDS), taken from Acme's next transfer. Its GST reversal waits for Acme's own credit note. Whether the ₹324 is taken before that credit note arrives is to be consulted (A-18). |
-| Lender A | Its March statement takes back ₹13,275, matched to Orenda's credit note. Its TDS on that statement is on the new commission only, for the same year-end reason (A-17). |
+| Ravi | Cash ₹15,680 + ₹8,500 = ₹24,180, plus TDS ₹320 + ₹500 = ₹820, makes ₹25,000, his true earnings. The financial year ended on 31 Mar, between the clawback and this transfer, so the fallback applies: TDS from the closed year isn't changed, the new commission is taxed in full, and the recovery is taken in full (A-10). |
+| Acme | ₹4,720 recovery (the ₹4,640 it received + ₹80 TDS), taken from its 12 Apr transfer: ₹7,375 for its March loans, less ₹125 TDS and the ₹4,720, so ₹2,530. Its GST reversal waits for Acme's own credit note; whether the ₹720 is taken before that credit note arrives is to be consulted (A-18). |
+| Lender A | Its March statement takes back ₹29,500, matched to Orenda's credit note. Its TDS on that statement is on the new commission only, for the same year-end reason (A-17). |
 | Orenda | Revenue and expense for L-1001 both go back to zero. |
 
 **The rules:**
 1. **What happens depends on how far the money got:**
-   - not yet released: the expected amount is cancelled, a memo with no money;
-   - released but not paid: the payable is reversed with a journal entry;
+   - owed but not yet paid (whether or not the lender has paid): the amount owed since disbursal is reversed with a
+     journal entry;
    - paid: the amount becomes a `recovery_receivable` for that payee;
    - in a payout batch whose bank outcome isn't known yet: the clawback waits until the transfer settles or fails,
      then follows one of the paths above, so a payable is never reversed while the bank may still pay it.
 2. **Recovery is netted** from the payee's next transfers. Within one financial year, TDS is worked out on the amount
    due after netting, so the payee's TDS stays at exactly the configured % of what they truly earned. Had this
-   clawback been netted in the same year, Ravi would have ₹2,800 due, TDS ₹56 and ₹2,744 transferred. Across a year
+   clawback been netted in the same year, Ravi would have ₹9,000 due, TDS ₹180 and ₹8,820 transferred. Across a year
    end, the fallback above applies (A-10). A transfer is never negative: anything left carries forward, and each partial recovery is its own `recovered` event.
 3. **Who owes it:** if a sub-agent has had nothing to net against for 2 payout cycles, two events in one journal
    entry move the debt to the organisation: `recovery_transferred_out` on the sub-agent and `recovery_transferred_in`
@@ -255,7 +255,7 @@ pays its total. Here are two of the loans:
 
 | ARN | Our expected | Statement | Result |
 |---|---|---|---|
-| `LA-778201` (L-1001) | ₹11,250 + ₹2,025 GST − ₹225 lender TDS | ₹11,250 + ₹2,025 GST − ₹225 TDS | **matched**: cash allocated, Ravi and Acme released |
+| `LA-778201` (L-1001) | ₹25,000 + ₹4,500 GST − ₹500 lender TDS | ₹25,000 + ₹4,500 GST − ₹500 TDS | **matched**: cash allocated, Ravi and Acme released |
 | `LA-778940` (L-1002) | 2.5% × ₹4,50,000 = ₹11,250 | 2.25% = ₹10,125 | **rate_mismatch** ₹1,125: held, goes to finance |
 
 ```mermaid

@@ -385,9 +385,9 @@ erDiagram
 
 | Account | Amount | Meaning |
 |---|---|---|
-| payee_payable:Ravi | +₹7,200 | Orenda now owes Ravi ₹7,200 less |
-| tds_payable | −₹144 | Orenda owes the government ₹144 |
-| bank | −₹7,056 | Money left Orenda's bank account |
+| payee_payable:Ravi | +₹16,000 | Orenda now owes Ravi ₹16,000 less |
+| tds_payable | −₹320 | Orenda owes the government ₹320 |
+| bank | −₹15,680 | Money left Orenda's bank account |
 | **Sum** | **0** | |
 
 **How the agent rate is worked out** (decisions D4, D14 in [04-decisions](04-decisions.md)):
@@ -440,75 +440,87 @@ Ledger account types: `lender_receivable`, `commission_revenue`, `commission_exp
 
 ## 2.5 Explaining a payout months later
 
-Question from finance in October: *"Why did Ravi get ₹7,056 on 12 Feb?"* Every step below is a join, not a search.
+Question from finance in October: *"Why did Ravi get ₹15,680 on 12 Feb?"* Every step below is a join, not a search.
 
 | Step | Row | What it shows |
 |---|---|---|
-| 1 | `payout_line` in batch PB-2027-02-12 + its `payout_attempt` | Ravi: gross ₹7,200, recovery ₹0, taxable ₹7,200, TDS 2% = ₹144, net ₹7,056. Sent to bank account version 2 (frozen at approval), settled, UTR on record. |
+| 1 | `payout_line` in batch PB-2027-02-12 + its `payout_attempt` | Ravi: gross ₹16,000, recovery ₹0, taxable ₹16,000, TDS 2% = ₹320, net ₹15,680. Sent to bank account version 2 (frozen at approval), settled, UTR on record. |
 | 2 | `payout_line_item` → `payout_event` `released` for L-1001 | The line paid exactly one loan |
 | 3 | `agent_rate_rule` v3 (scope agent, Ravi, Lender A PL Standard) | 1.6%, effective 1 Jan 2027, created by product user P1, approved by P2 |
 | 4 | `lender_rate_rule` v2 (Lender A PL Standard) | 2.5% on Net Disbursed |
-| 5 | `disbursal` L-1001 v1 | Net Disbursed ₹4,50,000 on 12 Jan 2027, ARN `LA-778201` |
-| 6 | `recon_match` → `statement_line` → `receipt_allocation` → `bank_receipt` | Lender A's January statement line for that ARN (₹11,250 + ₹2,025 GST, less ₹225 TDS deducted by the lender), fully paid out of the bank receipt with UTR … on 10 Feb |
+| 5 | `disbursal` L-1001 v1 | Net Disbursed ₹10,00,000 on 12 Jan 2027, ARN `LA-778201` |
+| 6 | `recon_match` → `statement_line` → `receipt_allocation` → `bank_receipt` | Lender A's January statement line for that ARN (₹25,000 + ₹4,500 GST, less ₹500 TDS deducted by the lender), fully paid out of the bank receipt with UTR … on 10 Feb |
 | 7 | `status_event` timeline → `lender_event_raw` | The "disbursed" webhook from Lender A, with its original payload |
 
 A rule changed later doesn't affect this answer, because events point to the rule **version** in force.
 
 ## 2.6 Worked loan L-1001 in the ledger
 
-L-1001: Lender A, PL, journey Standard. Net Disbursed ₹4,50,000. Lender pays 2.5% = ₹11,250 and deducts its own
-TDS of 2% from what it pays us. The organisation Acme Associates is paid `separate`: the organisation total is the
-2% default = ₹9,000. Ravi, a sub-agent, has an override of 1.6% = ₹7,200, and Acme keeps ₹1,800. Ravi isn't
-GST-registered; Acme is. TDS 2% and GST 18% are example rates (A-10, A-11, A-17). The clawback (20 Mar) and the next payout (12 Apr) fall on
-either side of the 31 Mar financial year end, so this example also shows the year-end rule for TDS (A-10).
+L-1001: Lender A, PL, journey Standard. Disbursed ₹11,00,000, **Net Disbursed ₹10,00,000**. Lender A pays 2.5% =
+₹25,000 + GST and deducts its own TDS of 2% from what it pays us. The organisation Acme Associates is paid
+`separate`: the organisation total is the 2% default = ₹20,000. Ravi, a sub-agent, has an override of 1.6% =
+₹16,000, and Acme keeps 0.4% = ₹4,000. Ravi isn't GST-registered; Acme is. TDS 2% and GST 18% are example rates
+(A-10, A-11, A-17).
+
+**When each amount is owed and paid:** the commission is **owed to Ravi and Acme from the day the loan is disbursed**
+(12 Jan), and paid only after Lender A pays Orenda for that loan (A-02). TDS is deducted, and paid to the government,
+when Orenda transfers the money (A-10). The clawback (20 Mar) and the next payout (12 Apr) fall on either side of the
+31 Mar financial year end, so this example also shows the year-end rule for TDS.
 
 Amounts are in ₹ for reading and stored in paise. Dr = debit (+), Cr = credit (−).
 
 | # | Date | Event | Dr | Cr |
 |---|---|---|---|---|
-| 1 | 12 Jan | `expected`: Lender A ₹11,250, Acme ₹1,800, Ravi ₹7,200 | memo only, no posting | |
-| 2 | 31 Jan | `invoiced`: GST invoice to Lender A | lender_receivable:LenderA 13,275 | commission_revenue 11,250; gst_output 2,025 |
-| 3 | 10 Feb | `lender_received`: statement line matched; Lender A paid ₹13,275 less its 2% TDS on ₹11,250 | bank 13,050; tds_receivable:LenderA 225 | lender_receivable:LenderA 13,275 |
-| 4 | 10 Feb | `released` to both payees: now owed to them (A-10). Acme's GST is owed only against its invoice | commission_expense 9,000; gst_input_pending_invoice 324 | payee_payable:Ravi 7,200; payee_payable:Acme 2,124 |
-| 5 | 11 Feb | Acme uploads its GST invoice | gst_input 324 | gst_input_pending_invoice 324 |
-| 6 | 12 Feb | `paid` Ravi (bank confirms) | payee_payable:Ravi 7,200 | tds_payable 144; bank 7,056 |
-| 7 | 12 Feb | `paid` Acme (bank confirms): TDS on the ₹1,800 commission only, never on GST | payee_payable:Acme 2,124 | tds_payable 36; bank 2,088 |
-| 8 | 20 Mar | `credit_note` to Lender A (foreclosed on day 67) | commission_revenue 11,250; gst_output 2,025 | lender_receivable:LenderA 13,275 |
-| 9 | 20 Mar | `clawback` from both payees (both already paid). Acme's recovery keeps its parts apart: commission ₹1,800, GST ₹324 | recovery_receivable:Ravi 7,200; recovery_receivable:Acme 2,124 | commission_expense 9,000; gst_input_reversal_pending 324 |
-| 10 | 25 Mar | Acme's own GST credit note received | gst_input_reversal_pending 324 | gst_input 324 |
-| 11 | 31 Mar | `invoiced`: Lender A's other March loans | lender_receivable:LenderA 47,200 | commission_revenue 40,000; gst_output 7,200 |
-| 12 | 10 Apr | `lender_received`: March statement nets the credit note. Due ₹47,200 − ₹13,275 = ₹33,925. The credit note is from the closed year, so Lender A's TDS is 2% of the new ₹40,000 = ₹800, and the ₹225 it deducted in February stays as it was (A-17) | bank 33,125; tds_receivable:LenderA 800 | lender_receivable:LenderA 33,925 |
-| 13 | 10 Apr | `released`: Ravi's March loans (lender paid) | commission_expense 10,000 | payee_payable:Ravi 10,000 |
-| 14 | 12 Apr | `paid` + `recovered`: one payout line with items +₹10,000 (March loans) and −₹7,200 (L-1001). The clawback is from the closed year, so it can't reduce this year's TDS: TDS is 2% of the full ₹10,000 = ₹200, and the ₹7,200 is recovered in full (the year-end fallback in A-10) | payee_payable:Ravi 10,000 | recovery_receivable:Ravi 7,200; tds_payable 200; bank 2,600 |
+| 1 | 12 Jan | `accrued`: L-1001 disbursed. Ravi and Acme are owed their commission from today, payable once Lender A pays. Acme's GST is owed against its invoice | commission_expense 20,000; gst_input_pending_invoice 720 | payee_payable:Ravi 16,000; payee_payable:Acme 4,720 |
+| 2 | 31 Jan | `invoiced`: GST invoice to Lender A | lender_receivable:LenderA 29,500 | commission_revenue 25,000; gst_output 4,500 |
+| 3 | 10 Feb | `lender_received`: statement line matched; Lender A paid ₹29,500 less its 2% TDS on ₹25,000 | bank 29,000; tds_receivable:LenderA 500 | lender_receivable:LenderA 29,500 |
+| 4 | 10 Feb | `released` to both payees: the amounts owed since 12 Jan can now be paid | memo only, no posting | |
+| 5 | 11 Feb | Acme uploads its GST invoice | gst_input 720 | gst_input_pending_invoice 720 |
+| 6 | 12 Feb | `paid` Ravi (bank confirms) | payee_payable:Ravi 16,000 | tds_payable 320; bank 15,680 |
+| 7 | 12 Feb | `paid` Acme (bank confirms): TDS on the ₹4,000 commission only, never on GST | payee_payable:Acme 4,720 | tds_payable 80; bank 4,640 |
+| 8 | 20 Mar | `credit_note` to Lender A (foreclosed on day 67) | commission_revenue 25,000; gst_output 4,500 | lender_receivable:LenderA 29,500 |
+| 9 | 20 Mar | `clawback` from both payees (both already paid). Acme's recovery keeps its parts apart: commission ₹4,000, GST ₹720 | recovery_receivable:Ravi 16,000; recovery_receivable:Acme 4,720 | commission_expense 20,000; gst_input_reversal_pending 720 |
+| 10 | 25 Mar | Acme's own GST credit note received | gst_input_reversal_pending 720 | gst_input 720 |
+| 11 | March | `accrued`: Ravi's other March loans with Lender A (Net Disbursed ₹15,62,500), owed from each disbursal date: organisation total 2% = ₹31,250; Ravi 1.6% = ₹25,000; Acme 0.4% = ₹6,250 + ₹1,125 GST | commission_expense 31,250; gst_input_pending_invoice 1,125 | payee_payable:Ravi 25,000; payee_payable:Acme 7,375 |
+| 12 | 31 Mar | `invoiced`: all of Lender A's March loans | lender_receivable:LenderA 1,18,000 | commission_revenue 1,00,000; gst_output 18,000 |
+| 13 | 10 Apr | `lender_received`: the March statement nets the credit note. Due ₹1,18,000 − ₹29,500 = ₹88,500. The credit note is from the closed year, so Lender A's TDS is 2% of the new ₹1,00,000 = ₹2,000, and the ₹500 it deducted in February stays as it was (A-17) | bank 86,500; tds_receivable:LenderA 2,000 | lender_receivable:LenderA 88,500 |
+| 14 | 10 Apr | `released`: Ravi's and Acme's March loans can now be paid | memo only, no posting | |
+| 15 | 11 Apr | Acme uploads its GST invoice for March | gst_input 1,125 | gst_input_pending_invoice 1,125 |
+| 16 | 12 Apr | `paid` + `recovered` Ravi: one payout line with items +₹25,000 (March loans) and −₹16,000 (L-1001). The clawback is from the closed year, so it can't reduce this year's TDS: TDS is 2% of the full ₹25,000 = ₹500, and the ₹16,000 is recovered in full (the year-end fallback in A-10) | payee_payable:Ravi 25,000 | recovery_receivable:Ravi 16,000; tds_payable 500; bank 8,500 |
+| 17 | 12 Apr | `paid` + `recovered` Acme: items +₹7,375 (March) and −₹4,720 (L-1001). TDS 2% of the ₹6,250 commission = ₹125 | payee_payable:Acme 7,375 | recovery_receivable:Acme 4,720; tds_payable 125; bank 2,530 |
 
 Each row sums to zero. Where it ends:
-- **Ravi:** payable ₹0, recovery ₹0. Cash received ₹7,056 + ₹2,600 = ₹9,656, plus TDS ₹144 + ₹200 = ₹344, makes
-  ₹10,000, his true earnings. The ₹144 deducted in FY 2026-27 stays as it was.
-- **Lender A:** receivable ₹0. The credit note was settled by netting it inside the March statement (rows 11–12).
-  `tds_receivable:LenderA` holds ₹1,025: ₹225 from FY 2026-27 and ₹800 from FY 2027-28. Finance matches each year's
-  amount against the lender's TDS certificates every quarter.
-- **Acme:** ₹2,124 recovery receivable: commission ₹1,800 and GST ₹324, kept apart. It's netted from Acme's next
-  transfer, and TDS there is worked out on commission only. Whether the GST part is taken before Acme's credit note
-  arrives is to be consulted with the CA (A-18).
-- **Orenda:** revenue and expense for L-1001 both return to zero, and the ₹2,250 margin is gone with the
+- **Ravi:** payable ₹0, recovery ₹0. Cash received ₹15,680 + ₹8,500 = ₹24,180, plus TDS ₹320 + ₹500 = ₹820, makes
+  ₹25,000, his true earnings. The ₹320 deducted in FY 2026-27 stays as it was.
+- **Acme:** payable ₹0, recovery ₹0. Cash received ₹4,640 + ₹2,530 = ₹7,170, plus TDS ₹80 + ₹125 = ₹205, makes
+  ₹7,375: its March commission of ₹6,250 plus ₹1,125 GST. Whether a GST part is taken back before Acme's own credit
+  note arrives is to be consulted with the CA (A-18).
+- **Lender A:** receivable ₹0. The credit note was settled by netting it inside the March statement (rows 12–13).
+  `tds_receivable:LenderA` holds ₹2,500: ₹500 from FY 2026-27 and ₹2,000 from FY 2027-28. Finance matches each
+  year's amount against the lender's TDS certificates every quarter.
+- **Orenda:** revenue and expense for L-1001 both return to zero, and the ₹5,000 margin is gone with the
   foreclosure.
+
+**If Acme were paid `org_only`** (Orenda pays the organisation, and Acme pays Ravi itself), the same loan has one
+payee: Acme is owed the whole 2% = ₹20,000 + ₹3,600 GST from 12 Jan, is paid ₹20,000 + ₹3,600 − ₹400 TDS = ₹23,200
+on 12 Feb, owes back ₹23,600 after the clawback, and on 12 Apr gets its March organisation total of ₹31,250 +
+₹5,625 GST, less ₹625 TDS and the ₹23,600 recovery: ₹12,650.
 
 **Three other paths:**
 - **If the clawback and the next payout had been in the same financial year** (for example, a foreclosure on 20 Feb
-  netted in the March payout), netting would reduce TDS: taxable commission ₹10,000 − ₹7,200 = ₹2,800, TDS ₹56,
-  and Ravi gets ₹2,744. Cash ₹7,056 + ₹2,744 plus TDS ₹144 + ₹56 again makes ₹10,000, and his TDS is exactly 2% of
+  netted in the March payout), netting would reduce TDS: taxable commission ₹25,000 − ₹16,000 = ₹9,000, TDS ₹180,
+  and Ravi gets ₹8,820. Cash ₹15,680 + ₹8,820 plus TDS ₹320 + ₹180 again makes ₹25,000, and his TDS is exactly 2% of
   it.
 - **If Ravi had nothing to net against for 2 payout cycles,** the debt moves to Acme as **two** events: a
-  `recovery_transferred_out` on Ravi (Cr recovery_receivable:Ravi 7,200) and a `recovery_transferred_in` on Acme
-  (Dr recovery_receivable:Acme 7,200), in one journal entry. Each event carries its own payee, so neither balance is
+  `recovery_transferred_out` on Ravi (Cr recovery_receivable:Ravi 16,000) and a `recovery_transferred_in` on Acme
+  (Dr recovery_receivable:Acme 16,000), in one journal entry. Each event carries its own payee, so neither balance is
   misreported. Acme is liable for its sub-agents (A-09). TDS already deposited for Ravi stays as it is (the fallback
   in A-10).
-- **If the foreclosure had come before payout** (released but unpaid), the clawback reverses row 4 instead: Dr
-  payee_payable, Cr commission_expense. If it had come before release, it's a memo `expected` event with the negative
-  amount, so the expected total goes back to zero, and nothing was ever posted.
+- **If the foreclosure had come before payout,** whether or not the lender had paid yet, nothing was transferred,
+  so the clawback reverses the amount owed from row 1: Dr payee_payable, Cr commission_expense.
 
-Row 1 posts nothing on purpose. An agent's commission is only expected until the lender's payment is matched. Then
-it's released and owed, and TDS is deducted when it's transferred (A-02, A-10).
+Row 4 posts nothing on purpose: the commission has been owed since disbursal (row 1); the lender's payment only
+makes it payable (A-02). TDS is deducted when it's transferred (A-10).
 
 ## 2.7 The payout summary
 
@@ -522,7 +534,7 @@ never drift from the events. It can be rebuilt from the events at any time with 
 -- 'released' and 'clawback' events (CHECK constraints), so no amount is counted twice.
 with ev as (
   select application_lender_id, party, organisation_id, agent_id,
-    sum(amount_paise) filter (where event_type in ('expected', 'slab_adjusted')) as expected_paise,
+    sum(amount_paise) filter (where event_type in ('accrued', 'slab_adjusted')) as owed_since_disbursal_paise,
     sum(amount_paise) filter (where event_type = 'released')                    as released_commission_paise,
     sum(gst_paise)    filter (where event_type = 'released')                    as released_gst_paise,
     sum(amount_paise) filter (where event_type = 'paid')                        as paid_commission_paise,

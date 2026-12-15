@@ -1,7 +1,7 @@
 flowchart LR
-    A["Payout line: Ravi, 12 Feb<br/>gross 7,200, TDS 144, net 7,056<br/>bank account v2, UTR"] --> B["Line item: L-1001 released"]
+    A["Payout line: Ravi, 12 Feb<br/>gross 16,000, TDS 320, net 15,680<br/>bank account v2, UTR"] --> B["Line item: L-1001 released"]
     B --> C["Agent rule v3<br/>1.6%, maker P1, checker P2"]
     B --> D["Lender rule v2<br/>2.5% on Net Disbursed"]
-    B --> E["Disbursal L-1001<br/>Net 4,50,000, ARN LA-778201"]
-    E --> F["Statement line + bank receipt<br/>11,250 + GST less lender TDS, UTR"]
+    B --> E["Disbursal L-1001<br/>Net 10,00,000, ARN LA-778201"]
+    E --> F["Statement line + bank receipt<br/>25,000 + GST less lender TDS, UTR"]
     E --> G["Timeline + raw webhook<br/>original payload"]

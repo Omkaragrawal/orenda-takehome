@@ -131,32 +131,40 @@ export const layers: { id: string; title: string; note: string; nodes: MapNode[]
 ];
 
 // Follow loan L-1001. Amounts in rupees. `owed` = Orenda owes them; `owes` = they owe Orenda.
+// Two payout modes: `separate` (Orenda pays Ravi and Acme each their share) and `org_only` (Orenda pays Acme the
+// whole 2%, and Acme pays Ravi itself). Figures match docs/part-1/02-database.md §2.6.
 export type Party = { owed: number; owes: number; cash: number; tds: number };
 export type Step = {
-  date: string; title: string; body: string;
-  ravi: Party; acme: Party;
+  date: string; title: string; body: string; bodyOrg?: string;
+  ravi: Party; acme: Party; acmeOrg: Party;
   lender: { receivable: number; tdsHeld: number };
   link: string;
 };
 const p = (owed: number, owes: number, cash: number, tds: number): Party => ({ owed, owes, cash, tds });
 
 export const steps: Step[] = [
-  { date: '12 Jan', title: 'Disbursed', body: 'Net Disbursed ₹4,50,000. The webhook arrives twice and a late “approved” follows; both are ignored. Expected: Orenda 2.5% = ₹11,250, Ravi 1.6% = ₹7,200, Acme 0.4% = ₹1,800. Nothing is posted yet.',
-    ravi: p(0, 0, 0, 0), acme: p(0, 0, 0, 0), lender: { receivable: 0, tdsHeld: 0 }, link: '/docs/part-1/03-key-flows/#31-a-webhook-arrives-twice-and-out-of-order' },
-  { date: '31 Jan', title: 'Invoice to Lender A', body: 'Orenda invoices ₹11,250 + ₹2,025 GST.',
-    ravi: p(0, 0, 0, 0), acme: p(0, 0, 0, 0), lender: { receivable: 13275, tdsHeld: 0 }, link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
-  { date: '10 Feb', title: 'Lender pays, loan released', body: 'The statement line matches on ARN and the bank cash is allocated to it. Lender A deducts its 2% TDS (₹225). L-1002 is short ₹1,125, so only that loan is held.',
-    ravi: p(7200, 0, 0, 0), acme: p(2124, 0, 0, 0), lender: { receivable: 0, tdsHeld: 225 }, link: '/docs/part-1/03-key-flows/#34-a-lender-statement-that-doesnt-match-our-records' },
-  { date: '12 Feb', title: 'Payout batch', body: 'A second finance user approves. Ravi: ₹7,200 − ₹144 TDS = ₹7,056. Acme: ₹1,800 + ₹324 GST − ₹36 TDS = ₹2,088. TDS is never charged on GST.',
-    ravi: p(0, 0, 7056, 144), acme: p(0, 0, 2088, 36), lender: { receivable: 0, tdsHeld: 225 }, link: '/docs/part-1/02-database/#25-explaining-a-payout-months-later' },
-  { date: '20 Mar', title: 'Foreclosed on day 67', body: 'Inside the 90-day window: a credit note to Lender A, and both payees owe back the gross amount. Ravi owes ₹7,200 (₹7,056 cash + ₹144 TDS); Acme owes ₹2,124 (₹2,088 cash + ₹36 TDS).',
-    ravi: p(0, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: -13275, tdsHeld: 225 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
-  { date: '31 Mar', title: 'Financial year ends', body: 'Orenda invoices Lender A’s other March loans, ₹40,000 + ₹7,200 GST, so after the credit note it owes ₹33,925. The ₹144 of TDS for 2026-27 is now final; netting can no longer change it, so the April payout uses the year-end fallback.',
-    ravi: p(0, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: 33925, tdsHeld: 225 }, link: '/docs/assumptions/' },
-  { date: '10 Apr', title: 'March statement nets the credit note', body: 'Lender A pays the ₹33,925, less 2% TDS on its new ₹40,000 (₹800), so ₹33,125 arrives. Ravi’s March loans, ₹10,000, are released.',
-    ravi: p(10000, 7200, 7056, 144), acme: p(0, 2124, 2088, 36), lender: { receivable: 0, tdsHeld: 1025 }, link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
-  { date: '12 Apr', title: 'Recovered, TDS fallback', body: 'TDS 2% on the full ₹10,000 = ₹200; the ₹7,200 is recovered in full; Ravi gets ₹2,600. Cash ₹9,656 + TDS ₹344 = ₹10,000, his true earnings. Acme’s ₹2,124 nets from its next transfer.',
-    ravi: p(0, 0, 9656, 344), acme: p(0, 2124, 2088, 36), lender: { receivable: 0, tdsHeld: 1025 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
+  { date: '12 Jan', title: 'Disbursed: owed from today',
+    body: 'Net Disbursed ₹10,00,000. The DISBURSED webhook arrives twice and a late “approved” follows: the first DISBURSED is applied, the duplicate is dropped and the late “approved” is ignored. From today Orenda owes the commission, to be paid once Lender A pays: Ravi 1.6% = ₹16,000; Acme 0.4% = ₹4,000 + ₹720 GST.',
+    bodyOrg: 'Net Disbursed ₹10,00,000. The DISBURSED webhook arrives twice and a late “approved” follows: the first DISBURSED is applied, the duplicate is dropped and the late “approved” is ignored. From today Orenda owes Acme the whole 2% = ₹20,000 + ₹3,600 GST, to be paid once Lender A pays. Acme pays Ravi itself.',
+    ravi: p(16000, 0, 0, 0), acme: p(4720, 0, 0, 0), acmeOrg: p(23600, 0, 0, 0), lender: { receivable: 0, tdsHeld: 0 }, link: '/docs/part-1/03-key-flows/#31-a-webhook-arrives-twice-and-out-of-order' },
+  { date: '31 Jan', title: 'Invoice to Lender A', body: 'Orenda invoices Lender A ₹25,000 (2.5%) + ₹4,500 GST.',
+    ravi: p(16000, 0, 0, 0), acme: p(4720, 0, 0, 0), acmeOrg: p(23600, 0, 0, 0), lender: { receivable: 29500, tdsHeld: 0 }, link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
+  { date: '10 Feb', title: 'Lender pays: now payable', body: 'The statement line matches on ARN and the bank cash is allocated to it; Lender A deducts its 2% TDS (₹500). What Orenda has owed since 12 Jan can now be paid. L-1002 is short ₹1,125, so only that loan is held.',
+    ravi: p(16000, 0, 0, 0), acme: p(4720, 0, 0, 0), acmeOrg: p(23600, 0, 0, 0), lender: { receivable: 0, tdsHeld: 500 }, link: '/docs/part-1/03-key-flows/#34-a-lender-statement-that-doesnt-match-our-records' },
+  { date: '12 Feb', title: 'Payout batch', body: 'A second finance user approves. Ravi: ₹16,000 − ₹320 TDS = ₹15,680. Acme: ₹4,000 + ₹720 GST − ₹80 TDS = ₹4,640. TDS is taken at transfer, never on GST.',
+    bodyOrg: 'A second finance user approves. Acme: ₹20,000 + ₹3,600 GST − ₹400 TDS = ₹23,200. TDS is taken at transfer, never on GST.',
+    ravi: p(0, 0, 15680, 320), acme: p(0, 0, 4640, 80), acmeOrg: p(0, 0, 23200, 400), lender: { receivable: 0, tdsHeld: 500 }, link: '/docs/part-1/02-database/#25-explaining-a-payout-months-later' },
+  { date: '20 Mar', title: 'Foreclosed on day 67', body: 'Inside the 90-day window: a credit note to Lender A, and both payees owe back the gross amount. Ravi owes ₹16,000 (₹15,680 cash + ₹320 TDS); Acme owes ₹4,720 (₹4,640 cash + ₹80 TDS).',
+    bodyOrg: 'Inside the 90-day window: a credit note to Lender A, and Acme owes back the gross amount: ₹23,600 (₹23,200 cash + ₹400 TDS).',
+    ravi: p(0, 16000, 15680, 320), acme: p(0, 4720, 4640, 80), acmeOrg: p(0, 23600, 23200, 400), lender: { receivable: -29500, tdsHeld: 500 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
+  { date: '31 Mar', title: 'March loans; year ends', body: 'Ravi’s other March loans (₹15,62,500 net) are owed from their disbursal dates: Ravi ₹25,000; Acme ₹6,250 + ₹1,125 GST. Lender A is invoiced ₹1,18,000 for March, so after the credit note it owes ₹88,500. The ₹320 of TDS for 2026-27 is final, so the April payout uses the year-end fallback.',
+    bodyOrg: 'The other March loans (₹15,62,500 net) are owed from their disbursal dates: Acme’s organisation total ₹31,250 + ₹5,625 GST. Lender A is invoiced ₹1,18,000 for March, so after the credit note it owes ₹88,500. The ₹400 of TDS for 2026-27 is final, so the April payout uses the year-end fallback.',
+    ravi: p(25000, 16000, 15680, 320), acme: p(7375, 4720, 4640, 80), acmeOrg: p(36875, 23600, 23200, 400), lender: { receivable: 88500, tdsHeld: 500 }, link: '/docs/assumptions/' },
+  { date: '10 Apr', title: 'March statement nets the credit note', body: 'Lender A pays the ₹88,500, less 2% TDS on its new ₹1,00,000 (₹2,000), so ₹86,500 arrives. The March loans can now be paid.',
+    ravi: p(25000, 16000, 15680, 320), acme: p(7375, 4720, 4640, 80), acmeOrg: p(36875, 23600, 23200, 400), lender: { receivable: 0, tdsHeld: 2500 }, link: '/docs/part-1/02-database/#26-worked-loan-l-1001-in-the-ledger' },
+  { date: '12 Apr', title: 'Recovered, TDS fallback', body: 'Ravi: TDS 2% on the full ₹25,000 = ₹500, and the ₹16,000 is recovered in full: ₹8,500. Acme: ₹7,375 − ₹125 TDS − ₹4,720 = ₹2,530. Each payee’s cash plus TDS equals what it truly earned.',
+    bodyOrg: 'Acme: ₹31,250 + ₹5,625 GST − ₹625 TDS − ₹23,600 recovered = ₹12,650. Cash plus TDS equals its true March total.',
+    ravi: p(0, 0, 24180, 820), acme: p(0, 0, 7170, 205), acmeOrg: p(0, 0, 35850, 1025), lender: { receivable: 0, tdsHeld: 2500 }, link: '/docs/part-1/03-key-flows/#33-clawback-after-the-agent-has-been-paid' },
 ];
 
 export const brief = [
