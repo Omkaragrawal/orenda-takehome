@@ -21,8 +21,12 @@ import { layers, REPO } from '../data/site';
 
     <div class="stage">
       <canvas id="hero-canvas" aria-hidden="true"></canvas>
+      <!-- Without WebGL: the same five layers, stacked in 3D with CSS. -->
       <div class="fallback" aria-hidden="true">
-        {layers.map(() => <span></span>)}
+        <div class="stack">
+          {layers.map((_, i) => <span style={`--i:${i}`}></span>)}
+          {Array.from({ length: 14 }, (_, k) => <b style={`--k:${k}`}></b>)}
+        </div>
       </div>
       <ol class="legend" aria-label="System layers">
         {layers.map((l, i) => (
@@ -124,15 +128,62 @@ import { layers, REPO } from '../data/site';
   }
   .fallback {
     position: absolute;
-    inset: 12% 18% 18% 6%;
-    display: grid;
-    gap: 18px;
-    transform: perspective(900px) rotateX(58deg) rotateZ(-38deg);
+    inset: 0;
+    perspective: 1100px;
+    perspective-origin: 40% 30%;
   }
-  .fallback span {
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-    background: var(--accent-soft);
+  .stack {
+    position: absolute;
+    left: 12%;
+    top: 30%;
+    width: 56%;
+    height: 40%;
+    transform-style: preserve-3d;
+    transform: rotateX(58deg) rotateZ(-38deg);
+    animation: sway 14s ease-in-out infinite alternate;
+  }
+  .stack span {
+    position: absolute;
+    inset: 0;
+    border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
     border-radius: 6px;
+    box-shadow: 0 0 24px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+    transform: translateZ(calc((2 - var(--i)) * 62px)); /* layer 0 (users) on top */
+  }
+  .stack b {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    left: calc(8% + var(--k) * 6.4%);
+    top: calc(20% + mod(var(--k) * 37%, 60%));
+    animation: rise 5s linear infinite;
+    animation-delay: calc(var(--k) * -0.37s);
+  }
+  @keyframes rise {
+    from {
+      transform: translateZ(-130px);
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    to {
+      transform: translateZ(130px);
+      opacity: 0;
+    }
+  }
+  @keyframes sway {
+    from {
+      transform: rotateX(58deg) rotateZ(-42deg);
+    }
+    to {
+      transform: rotateX(56deg) rotateZ(-32deg);
+    }
   }
   .webgl .fallback {
     display: none;
