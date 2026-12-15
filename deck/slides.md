@@ -286,6 +286,37 @@ Talk track (~2 min): RLS is the second wall behind application checks. A missing
 
 ---
 
+## Running it: observability and on-call
+
+<div class="cols">
+<div>
+
+**Ten alerts, each with a runbook**
+- Outbox lag > 2 min · dead-letter message · consumer lag > 5 min
+- **Trial balance not zero** · **bank vs ledger differs** · **unknown bank outcome > 1 h** (money: pages the lead)
+- Exceptions open > 3 business days · webhook signature failures · missed scheduler period
+- API 5xx > 1% or p95 > 1 s
+
+</div>
+<div>
+
+**Who responds**
+- On-call rotates weekly among the four engineers; the lead is escalation for money and security
+- One trace follows a loan from webhook to bank file, with IDs, never personal data
+- Make it safe first (pause payout batches), then fix and replay; every consumer is idempotent
+- A blameless write-up; a code cause becomes a `MISTAKES.md` entry and a check
+
+</div>
+</div>
+
+<span class="small">My proposal (docs/part-1/09-observability.md): thresholds are starting points, tuned in the shadow cycle. DR restore in Hyderabad drilled before the pilot and every quarter.</span>
+
+<!--
+Talk track (~1.5 min): The lead can't watch every dashboard, so the system has to say when something is wrong. Three of the ten alerts are about money and page the lead straight away. Every alert has a runbook with the first checks, and every engineer practises a replay and a bank lookup in their first on-call week.
+-->
+
+---
+
 ## AI review on every pull request (Part 2)
 
 | Area | Setup |

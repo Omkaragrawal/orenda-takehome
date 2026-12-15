@@ -51,7 +51,7 @@ export function initHero(
   }
 
   // Rupee particles rising from the bottom layer to the top.
-  const COUNT = 420; // drawn still when motion is reduced
+  const COUNT = reduced ? 0 : 420;
   const top = ((LAYERS - 1) / 2) * GAP;
   const pos = new Float32Array(COUNT * 3);
   const speed = new Float32Array(COUNT);
@@ -116,28 +116,12 @@ export function initHero(
   let mouseX = 0;
   window.addEventListener('pointermove', (e) => (mouseX = e.clientX / innerWidth - 0.5), { passive: true });
 
-  // The loop runs only while the hero is on screen and the tab is visible.
   let visible = true;
-  let running = false;
-  const wake = () => {
-    if (!reduced && visible && !document.hidden && !running) {
-      running = true;
-      requestAnimationFrame(frame);
-    }
-  };
-  new IntersectionObserver(([en]) => {
-    visible = en.isIntersecting;
-    wake();
-  }).observe(canvas);
-  document.addEventListener('visibilitychange', wake);
+  new IntersectionObserver(([en]) => (visible = en.isIntersecting)).observe(canvas);
 
   let t = 0;
-  function frame() {
-    if (!visible || document.hidden) {
-      running = false;
-      return;
-    }
-    {
+  const frame = () => {
+    if (visible && !document.hidden) {
       t += 0.005;
       group.rotation.y = Math.sin(t) * 0.18 + mouseX * 0.25;
       for (let i = 0; i < COUNT; i++) {
@@ -149,9 +133,9 @@ export function initHero(
       renderer.render(scene, camera);
     }
     requestAnimationFrame(frame);
-  }
+  };
   if (reduced) renderer.render(scene, camera);
-  else wake();
+  else requestAnimationFrame(frame);
 
   return {
     highlight(i) {
